@@ -1420,10 +1420,8 @@ function getDashboardData(forceRefresh) {
     }
   }
 
-  // Finalisasi daftar inspeksi (Daily Check & PM, plus Complain yang tidak terduplikasi)
+  // Finalisasi daftar inspeksi (Temuan & Complain 100% eksklusif dari sheet COMPLAIN_TEMUAN, 1 ID Unik = 1 Data)
   const inspections = [];
-  const complainIdsInSheet = {};
-  Object.keys(complainMap).forEach(function (k) { complainIdsInSheet[k] = true; });
 
   Object.keys(inspectionMap).forEach(function (idKey) {
     const rec = inspectionMap[idKey];
@@ -1444,34 +1442,6 @@ function getDashboardData(forceRefresh) {
       tidakBaik: tidak,
       belumDiisi: belum
     };
-
-    // Jika aktivitas COMPLAIN tetapi belum ada di COMPLAIN_TEMUAN, tambahkan juga ke complainMap
-    if (rec.activity === 'COMPLAIN' && !complainIdsInSheet[idKey]) {
-      complainMap[idKey] = {
-        id: idKey,
-        woSebelumnya: '',
-        dateIso: rec.dateIso,
-        dateDisplay: rec.dateDisplay,
-        shift: rec.shift,
-        staffList: rec.staffList,
-        fungsi: rec.fungsi,
-        lokasi: rec.unit || rec.lokasi,
-        lantai: rec.lokasi,
-        jamMulai: rec.time,
-        temuan: rec.catatan || (rec.items[0] ? rec.items[0].item : 'Temuan Inspeksi'),
-        jenisComplain: '',
-        status: 'BELUM DONE',
-        isDone: false,
-        alasanBelumDone: '',
-        serahTerimaShift: '',
-        catatanSerahTerima: '',
-        jamSelesai: '',
-        tindakan: '',
-        rowNumbers: [],
-        canEdit: true,
-        _order: 99999
-      };
-    }
 
     inspections.push(rec);
   });
