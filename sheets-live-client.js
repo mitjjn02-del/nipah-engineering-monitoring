@@ -687,8 +687,8 @@
       }
     }
 
+    // Finalisasi inspeksi (Temuan & Complain 100% eksklusif dari sheet COMPLAIN_TEMUAN, 1 ID Unik = 1 Data)
     const inspections = [];
-    const complainIdsInSheet = new Set(Object.keys(complainMap));
     Object.keys(inspectionMap).forEach(function (idKey) {
       const rec = inspectionMap[idKey];
       let baik = 0, kurang = 0, tidak = 0, belum = 0;
@@ -701,18 +701,6 @@
       delete rec._itemKeys;
       rec.staffDisplay = rec.staffList.join(', ');
       rec.itemSummary = { total: rec.items.length, baik: baik, kurangBaik: kurang, tidakBaik: tidak, belumDiisi: belum };
-
-      if (rec.activity === 'COMPLAIN' && !complainIdsInSheet.has(idKey)) {
-        complainMap[idKey] = {
-          id: idKey, woSebelumnya: '', dateIso: rec.dateIso, dateDisplay: rec.dateDisplay,
-          shift: rec.shift, staffList: rec.staffList, fungsi: rec.fungsi,
-          lokasi: rec.unit || rec.lokasi, lantai: rec.lokasi, jamMulai: rec.time,
-          temuan: rec.catatan || (rec.items[0] ? rec.items[0].item : 'Temuan Inspeksi'),
-          jenisComplain: '', status: 'BELUM DONE', isDone: false,
-          alasanBelumDone: '', serahTerimaShift: '', catatanSerahTerima: '',
-          jamSelesai: '', tindakan: '', rowNumbers: [], canEdit: true, _order: 99999
-        };
-      }
       inspections.push(rec);
     });
     inspections.sort(function (a, b) {

@@ -1402,9 +1402,9 @@
               </div>
             </div>
 
-            <div class="kpi-card" style="--accent:#F59E0B;">
+            <div class="kpi-card" style="--accent:#F59E0B;cursor:pointer;" onclick="switchView('COMPLAIN')" title="Sumber: sheet COMPLAIN_TEMUAN (1 ID Unik = 1 Data) — klik untuk kelola complain">
               <div class="kpi-top">
-                <div class="kpi-label">Temuan &amp; Complain</div>
+                <div class="kpi-label">Temuan &amp; Complain <span style="font-weight:600;color:#94A3B8;font-size:10px;text-transform:none;">(COMPLAIN_TEMUAN)</span></div>
                 <span id="kpiComplainDelta" class="kpi-badge amber">+0 terbaru</span>
               </div>
               <div id="kpiTotalComplain" class="kpi-value">0</div>
@@ -2535,8 +2535,6 @@
           allUniqueIds.add(r.id);
         } else if (r.activity === 'PM') {
           pmIds.add(r.id);
-          allUniqueIds.add(r.id);
-        } else if (r.activity === 'COMPLAIN') {
           allUniqueIds.add(r.id);
         }
         (r.staffList || []).forEach(function (s) { activeStaffSet.add(s); });
