@@ -1,0 +1,3476 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NIPAH ENGINEERING — OPERATIONAL ENGINEERING MONITORING</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+  <script src="./sheets-live-client.js"></script>
+  <style>
+    :root {
+      --sidebar-bg: #0F172A;
+      --sidebar-bg-2: #111827;
+      --sidebar-hover: #1E293B;
+      --sidebar-active: #2563EB;
+      --sidebar-text: #94A3B8;
+      --sidebar-text-active: #FFFFFF;
+      --canvas: #F1F5F9;
+      --card: #FFFFFF;
+      --border: #E2E8F0;
+      --text-main: #0F172A;
+      --text-muted: #64748B;
+      --primary: #2563EB;
+      --primary-soft: #EFF6FF;
+      --emerald: #10B981;
+      --emerald-soft: #ECFDF5;
+      --amber: #F59E0B;
+      --amber-soft: #FFFBEB;
+      --rose: #EF4444;
+      --rose-soft: #FEF2F2;
+      --indigo: #6366F1;
+      --cyan: #06B6D4;
+      --radius: 14px;
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+      --shadow-md: 0 4px 14px rgba(15, 23, 42, 0.07);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--canvas);
+      color: var(--text-main);
+      font-size: 13.5px;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* ================= LAYOUT ================= */
+    .app-shell {
+      display: flex;
+      min-height: 100vh;
+    }
+
+    /* Sidebar */
+    .sidebar {
+      width: 256px;
+      background: linear-gradient(180deg, var(--sidebar-bg) 0%, var(--sidebar-bg-2) 100%);
+      color: var(--sidebar-text);
+      display: flex;
+      flex-direction: column;
+      position: fixed;
+      inset: 0 auto 0 0;
+      z-index: 50;
+      border-right: 1px solid rgba(255, 255, 255, 0.06);
+      transition: transform 0.25s ease;
+    }
+
+    .sidebar-brand {
+      padding: 18px 18px 14px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .brand-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .live-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--emerald);
+      box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.22);
+      animation: pulseLive 2s infinite;
+      flex-shrink: 0;
+    }
+
+    @keyframes pulseLive {
+      0%, 100% { box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.25); }
+      50% { box-shadow: 0 0 0 7px rgba(16, 185, 129, 0.05); }
+    }
+
+    .brand-title {
+      color: #FFFFFF;
+      font-weight: 800;
+      font-size: 14.5px;
+      letter-spacing: 0.4px;
+    }
+
+    .brand-sub {
+      margin-top: 6px;
+      font-size: 11px;
+      color: #64748B;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    .brand-sub span.live-tag {
+      color: #34D399;
+      font-weight: 600;
+    }
+
+    .sidebar-nav {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px 10px 20px;
+    }
+
+    .nav-section-label {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.9px;
+      color: #475569;
+      padding: 10px 12px 6px;
+    }
+
+    .nav-item {
+      width: 100%;
+      border: 0;
+      background: transparent;
+      color: var(--sidebar-text);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9.5px 12px;
+      border-radius: 10px;
+      cursor: pointer;
+      font-size: 12.5px;
+      font-weight: 600;
+      text-align: left;
+      transition: all 0.15s ease;
+      margin-bottom: 2px;
+    }
+
+    .nav-item:hover {
+      background: var(--sidebar-hover);
+      color: #F8FAFC;
+    }
+
+    .nav-item.active {
+      background: var(--sidebar-active);
+      color: var(--sidebar-text-active);
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.35);
+    }
+
+    .nav-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .nav-icon {
+      width: 16px;
+      height: 16px;
+      flex-shrink: 0;
+      opacity: 0.88;
+    }
+
+    .nav-badge {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: #EF4444;
+      color: #FFFFFF;
+      min-width: 24px;
+      text-align: center;
+    }
+
+    .nav-item.active .nav-badge {
+      background: rgba(255, 255, 255, 0.22);
+      color: #FFFFFF;
+    }
+
+    .sidebar-footer {
+      padding: 12px 14px;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      font-size: 11px;
+      color: #64748B;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .sync-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .btn-mini-dark {
+      background: rgba(255, 255, 255, 0.08);
+      color: #E2E8F0;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      width: 100%;
+      transition: background 0.15s;
+    }
+    .btn-mini-dark:hover { background: rgba(255, 255, 255, 0.16); }
+
+    .sidebar-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.55);
+      z-index: 45;
+      backdrop-filter: blur(2px);
+    }
+
+    /* Main Content */
+    .main-area {
+      flex: 1;
+      margin-left: 256px;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    /* Header */
+    .topbar {
+      background: var(--card);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      position: sticky;
+      top: 0;
+      z-index: 30;
+    }
+
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .menu-toggle {
+      display: none;
+      border: 1px solid var(--border);
+      background: #FFFFFF;
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      color: var(--text-main);
+      flex-shrink: 0;
+    }
+
+    .page-title {
+      font-size: 17px;
+      font-weight: 800;
+      letter-spacing: -0.2px;
+      color: var(--text-main);
+    }
+
+    .page-subtitle {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+
+    .sync-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: #F8FAFC;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 5px 11px;
+      font-size: 11.5px;
+      color: #334155;
+      cursor: pointer;
+      transition: all 0.15s;
+      font-weight: 600;
+    }
+    .sync-pill:hover { background: #EFF6FF; border-color: #BFDBFE; color: var(--primary); }
+    .sync-pill.syncing svg { animation: spin 0.9s linear infinite; }
+
+    @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
+    .notif-wrap { position: relative; }
+    .icon-btn {
+      position: relative;
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #FFFFFF;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      color: #334155;
+      transition: all 0.15s;
+    }
+    .icon-btn:hover { background: #F8FAFC; border-color: #CBD5E1; }
+
+    .notif-count {
+      position: absolute;
+      top: -5px;
+      right: -5px;
+      background: var(--rose);
+      color: #FFFFFF;
+      font-size: 10px;
+      font-weight: 800;
+      min-width: 18px;
+      height: 18px;
+      padding: 0 5px;
+      border-radius: 999px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 2px solid #FFFFFF;
+    }
+
+    .notif-dropdown {
+      position: absolute;
+      right: 0;
+      top: 46px;
+      width: 340px;
+      max-width: calc(100vw - 24px);
+      background: #FFFFFF;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      box-shadow: 0 18px 40px rgba(15, 23, 42, 0.16);
+      z-index: 60;
+      display: none;
+      overflow: hidden;
+    }
+    .notif-dropdown.open { display: block; }
+    .notif-head {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
+      font-weight: 700;
+      font-size: 12.5px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: #F8FAFC;
+    }
+    .notif-body { max-height: 320px; overflow-y: auto; padding: 8px; }
+    .notif-item {
+      padding: 9px 10px;
+      border-radius: 10px;
+      font-size: 12px;
+      margin-bottom: 6px;
+      border-left: 3px solid var(--amber);
+      background: #FFFBEB;
+      cursor: pointer;
+    }
+    .notif-item.crit { border-left-color: var(--rose); background: #FEF2F2; }
+
+    .profile-chip {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding-left: 10px;
+      border-left: 1px solid var(--border);
+    }
+
+    .profile-info { text-align: right; }
+    .profile-name { font-size: 12px; font-weight: 800; color: var(--text-main); letter-spacing: 0.2px; }
+    .profile-tz { font-size: 11px; color: var(--text-muted); font-family: 'JetBrains Mono', monospace; }
+
+    .avatar-ne {
+      width: 38px;
+      height: 38px;
+      border-radius: 11px;
+      background: linear-gradient(135deg, #0F172A, #2563EB);
+      color: #FFFFFF;
+      font-weight: 800;
+      font-size: 13px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      letter-spacing: 0.5px;
+      box-shadow: 0 4px 10px rgba(37, 99, 235, 0.25);
+    }
+
+    /* Main Body */
+    .content-wrap {
+      padding: 18px 24px 36px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    /* Alert Banner */
+    .alert-banner {
+      background: linear-gradient(90deg, #FEF2F2 0%, #FFFBEB 100%);
+      border: 1px solid #FECACA;
+      border-left: 4px solid #EF4444;
+      border-radius: var(--radius);
+      padding: 12px 16px;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      box-shadow: var(--shadow-sm);
+    }
+    .alert-banner.hidden { display: none; }
+    .alert-banner-title {
+      font-weight: 800;
+      color: #991B1B;
+      font-size: 13px;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      margin-bottom: 4px;
+    }
+    .alert-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 6px;
+    }
+    .alert-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+      background: #FFFFFF;
+      border: 1px solid #FCA5A5;
+      color: #991B1B;
+      cursor: pointer;
+    }
+    .alert-chip.warn { border-color: #FCD34D; color: #92400E; }
+    .btn-close-alert {
+      border: 1px solid #FECACA;
+      background: #FFFFFF;
+      color: #991B1B;
+      border-radius: 8px;
+      padding: 5px 11px;
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .btn-close-alert:hover { background: #FEE2E2; }
+
+    /* Filter Bar */
+    .filter-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .filter-grid {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .field-group { display: flex; flex-direction: column; gap: 4px; }
+    .field-label {
+      font-size: 10.5px;
+      font-weight: 700;
+      color: var(--text-muted);
+      letter-spacing: 0.4px;
+      text-transform: uppercase;
+    }
+
+    .input-ctrl, .select-ctrl {
+      height: 36px;
+      border: 1px solid #CBD5E1;
+      border-radius: 9px;
+      padding: 0 10px;
+      font-family: inherit;
+      font-size: 12.5px;
+      color: var(--text-main);
+      background: #FFFFFF;
+      outline: none;
+      width: 100%;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    .input-ctrl:focus, .select-ctrl:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+    }
+
+    .date-input-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+    .date-input-wrap .input-ctrl {
+      padding-right: 32px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 12px;
+    }
+    .date-picker-btn {
+      position: absolute;
+      right: 4px;
+      width: 26px;
+      height: 26px;
+      border: 0;
+      background: transparent;
+      color: var(--text-muted);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 6px;
+    }
+    .date-picker-btn:hover { background: #F1F5F9; color: var(--primary); }
+    .hidden-native-date {
+      position: absolute;
+      opacity: 0;
+      width: 1px;
+      height: 1px;
+      pointer-events: none;
+    }
+
+    .filter-actions-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding-top: 8px;
+      border-top: 1px dashed var(--border);
+    }
+
+    .quick-ranges {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .btn-range {
+      border: 1px solid #CBD5E1;
+      background: #F8FAFC;
+      color: #334155;
+      border-radius: 8px;
+      padding: 5px 11px;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .btn-range:hover { border-color: var(--primary); color: var(--primary); background: var(--primary-soft); }
+    .btn-range.active { background: var(--primary); border-color: var(--primary); color: #FFFFFF; }
+
+    .btn-reset {
+      border: 1px solid #CBD5E1;
+      background: #FFFFFF;
+      color: #475569;
+      border-radius: 8px;
+      padding: 5px 12px;
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn-reset:hover { background: #FEF2F2; border-color: #FECACA; color: #DC2626; }
+
+    .active-filter-note {
+      font-size: 11.5px;
+      color: var(--primary);
+      font-weight: 600;
+    }
+
+    /* Cards & Grids */
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 18px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+    }
+
+    .card-title {
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: 0.25px;
+      color: var(--text-main);
+      text-transform: uppercase;
+    }
+
+    .card-subtitle {
+      font-size: 11.5px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    .link-action {
+      border: 0;
+      background: transparent;
+      color: var(--primary);
+      font-weight: 700;
+      font-size: 12px;
+      cursor: pointer;
+      padding: 4px 8px;
+      border-radius: 7px;
+    }
+    .link-action:hover { background: var(--primary-soft); }
+
+    /* KPI Row */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .kpi-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 18px;
+      box-shadow: var(--shadow-sm);
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .kpi-card::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 3.5px;
+      background: var(--accent, var(--primary));
+    }
+
+    .kpi-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .kpi-label {
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      color: var(--text-muted);
+      line-height: 1.3;
+    }
+
+    .kpi-badge {
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--primary-soft);
+      color: var(--primary);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .kpi-badge.green { background: var(--emerald-soft); color: #047857; }
+    .kpi-badge.amber { background: var(--amber-soft); color: #B45309; }
+    .kpi-badge.rose { background: var(--rose-soft); color: #B91C1C; }
+
+    .kpi-value {
+      font-size: 30px;
+      font-weight: 800;
+      letter-spacing: -0.8px;
+      color: var(--text-main);
+      line-height: 1.1;
+    }
+
+    .kpi-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+
+    .meta-pill {
+      background: #F8FAFC;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 2px 7px;
+      font-weight: 600;
+      color: #334155;
+    }
+    .meta-pill.ok { color: #047857; background: #ECFDF5; border-color: #A7F3D0; }
+    .meta-pill.nok { color: #B91C1C; background: #FEF2F2; border-color: #FECACA; }
+
+    /* Tank & Fuel Section */
+    .tank-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 12px;
+    }
+
+    .tank-item {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 13px;
+      background: #F8FAFC;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .tank-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .tank-name { font-size: 12px; font-weight: 700; color: var(--text-main); white-space: nowrap; }
+    .tank-val { font-size: 13.5px; font-weight: 800; font-family: 'JetBrains Mono', monospace; white-space: nowrap; }
+    .tank-val.green { color: #059669; }
+    .tank-val.amber { color: #D97706; }
+    .tank-val.red { color: #DC2626; }
+    .tank-val.muted { color: #94A3B8; font-size: 11.5px; }
+
+    .progress-track {
+      height: 9px;
+      background: #E2E8F0;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      border-radius: 999px;
+      transition: width 0.5s ease;
+    }
+    .progress-fill.green { background: linear-gradient(90deg, #10B981, #059669); }
+    .progress-fill.amber { background: linear-gradient(90deg, #F59E0B, #D97706); }
+    .progress-fill.red { background: linear-gradient(90deg, #EF4444, #DC2626); }
+    .progress-fill.muted { background: #CBD5E1; }
+
+    .tank-foot {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10.5px;
+      color: var(--text-muted);
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    /* Visualization Rows */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+    .grid-2-weighted {
+      display: grid;
+      grid-template-columns: 1.05fr 1.25fr;
+      gap: 16px;
+    }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .chart-box { position: relative; height: 270px; width: 100%; }
+    .chart-box-lg { position: relative; height: 310px; width: 100%; }
+
+    .donut-layout {
+      display: grid;
+      grid-template-columns: 200px 1fr;
+      align-items: center;
+      gap: 18px;
+    }
+    .donut-wrap { position: relative; width: 190px; height: 190px; margin: 0 auto; }
+    .donut-center {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+    }
+    .donut-pct { font-size: 26px; font-weight: 800; color: var(--text-main); }
+    .donut-lbl { font-size: 10.5px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; }
+
+    .donut-stats { display: flex; flex-direction: column; gap: 8px; }
+    .stat-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 11px;
+      background: #F8FAFC;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      font-size: 12px;
+    }
+    .stat-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; margin-right: 7px; }
+
+    /* Tables */
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: 11px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.2px;
+    }
+
+    thead th {
+      background: #F8FAFC;
+      color: #475569;
+      font-size: 10.5px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.3px;
+      padding: 9px 9px;
+      text-align: left;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+
+    tbody td {
+      padding: 8.5px 9px;
+      border-bottom: 1px solid #F1F5F9;
+      vertical-align: middle;
+      color: var(--text-main);
+      font-size: 12px;
+    }
+
+    tbody tr:last-child td { border-bottom: 0; }
+    tbody tr:hover { background: #F8FAFC; }
+    tbody tr.clickable { cursor: pointer; }
+
+    .num-cell { text-align: center; font-family: 'JetBrains Mono', monospace; font-weight: 700; }
+
+    .click-count {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 28px;
+      padding: 2px 8px;
+      border-radius: 7px;
+      background: #EFF6FF;
+      color: var(--primary);
+      font-weight: 800;
+      cursor: pointer;
+      border: 1px solid #BFDBFE;
+      transition: all 0.15s;
+    }
+    .click-count:hover { background: var(--primary); color: #FFFFFF; }
+    .click-count.danger { background: #FEF2F2; color: #DC2626; border-color: #FECACA; }
+    .click-count.danger:hover { background: #DC2626; color: #FFFFFF; }
+
+    /* Badges */
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2.5px 8px;
+      border-radius: 999px;
+      font-size: 10.8px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .badge-blue { background: #EFF6FF; color: #1D4ED8; }
+    .badge-green { background: #ECFDF5; color: #047857; }
+    .badge-amber { background: #FFFBEB; color: #B45309; }
+    .badge-red { background: #FEF2F2; color: #B91C1C; }
+    .badge-slate { background: #F1F5F9; color: #334155; }
+    .badge-indigo { background: #EEF2FF; color: #4338CA; }
+
+    /* Bottom 3 Feed Cards */
+    .feed-list { display: flex; flex-direction: column; gap: 9px; }
+    .feed-item {
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      background: #FFFFFF;
+      transition: border-color 0.15s;
+      cursor: pointer;
+    }
+    .feed-item:hover { border-color: #93C5FD; background: #F8FAFC; }
+    .feed-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      margin-bottom: 4px;
+    }
+    .feed-id { font-family: 'JetBrains Mono', monospace; font-weight: 700; font-size: 11.5px; color: var(--text-main); }
+    .feed-title { font-weight: 600; font-size: 12.2px; color: #1E293B; margin-bottom: 3px; }
+    .feed-meta { font-size: 11px; color: var(--text-muted); display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+
+    .staff-bar-row {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 6px 8px;
+      border-radius: 9px;
+      cursor: pointer;
+    }
+    .staff-bar-row:hover { background: #F8FAFC; }
+    .staff-bar-head { display: flex; justify-content: space-between; font-size: 12px; font-weight: 700; }
+
+    /* Sub-tabs inside table pages */
+    .subtab-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+    .subtabs { display: flex; gap: 6px; flex-wrap: wrap; }
+    .subtab-btn {
+      border: 1px solid var(--border);
+      background: #F8FAFC;
+      color: #475569;
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .subtab-btn.active { background: #0F172A; border-color: #0F172A; color: #FFFFFF; }
+
+    .btn-primary {
+      background: var(--primary);
+      color: #FFFFFF;
+      border: 0;
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    .btn-primary:hover { background: #1D4ED8; }
+    .btn-primary:disabled { opacity: 0.6; cursor: not-allowed; }
+
+    .btn-outline {
+      background: #FFFFFF;
+      color: #334155;
+      border: 1px solid #CBD5E1;
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn-outline:hover { background: #F8FAFC; }
+
+    /* Modals */
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.55);
+      backdrop-filter: blur(2px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 90;
+    }
+    .modal-overlay.open { display: flex; }
+    .modal-box {
+      background: #FFFFFF;
+      border-radius: 16px;
+      width: 620px;
+      max-width: 100%;
+      max-height: 88vh;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 24px 60px rgba(15, 23, 42, 0.28);
+      overflow: hidden;
+    }
+    .modal-header {
+      padding: 15px 20px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: #F8FAFC;
+    }
+    .modal-title { font-size: 14.5px; font-weight: 800; color: var(--text-main); }
+    .modal-close {
+      width: 30px; height: 30px;
+      border-radius: 8px; border: 1px solid var(--border);
+      background: #FFFFFF; cursor: pointer; font-size: 16px; font-weight: 700;
+    }
+    .modal-body { padding: 18px 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+    .modal-footer {
+      padding: 12px 20px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      background: #F8FAFC;
+    }
+    .form-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    textarea.input-ctrl { height: auto; min-height: 74px; padding: 8px 10px; resize: vertical; }
+
+    /* Loading & Toast */
+    .loading-bar {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      height: 3px;
+      background: linear-gradient(90deg, #2563EB, #10B981, #2563EB);
+      background-size: 200% 100%;
+      animation: shimmer 1.2s infinite linear;
+      z-index: 120;
+      display: none;
+    }
+    .loading-bar.active { display: block; }
+    @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+
+    .toast {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      background: #0F172A;
+      color: #FFFFFF;
+      padding: 11px 16px;
+      border-radius: 11px;
+      font-size: 12.5px;
+      font-weight: 600;
+      box-shadow: 0 12px 30px rgba(15, 23, 42, 0.3);
+      z-index: 130;
+      opacity: 0;
+      transform: translateY(10px);
+      pointer-events: none;
+      transition: all 0.25s ease;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+    .toast.success { background: #065F46; }
+    .toast.error { background: #991B1B; }
+
+    .empty-state {
+      text-align: center;
+      padding: 28px 16px;
+      color: var(--text-muted);
+      font-size: 12.5px;
+    }
+
+    /* ================= RESPONSIVE ================= */
+    @media (max-width: 1280px) {
+      .filter-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .tank-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .grid-2-weighted, .grid-2 { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 1024px) {
+      .sidebar { transform: translateX(-100%); }
+      .sidebar.open { transform: translateX(0); }
+      .sidebar-backdrop.open { display: block; }
+      .main-area { margin-left: 0; }
+      .menu-toggle { display: inline-flex; }
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .grid-3 { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 640px) {
+      .topbar { padding: 12px 14px; }
+      .content-wrap { padding: 14px 12px 28px; }
+      .filter-grid { grid-template-columns: 1fr; }
+      .kpi-grid { grid-template-columns: 1fr; }
+      .tank-grid { grid-template-columns: 1fr; }
+      .donut-layout { grid-template-columns: 1fr; }
+      .profile-info { display: none; }
+      .form-grid-2 { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div id="loadingBar" class="loading-bar active"></div>
+  <div id="sidebarBackdrop" class="sidebar-backdrop" onclick="toggleSidebar(false)"></div>
+
+  <div class="app-shell">
+    <!-- ==================== SIDEBAR ==================== -->
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-brand">
+        <div class="brand-row">
+          <span class="live-dot" title="Status Koneksi Live"></span>
+          <div class="brand-title">NIPAH ENGINEERING</div>
+        </div>
+        <div class="brand-sub">
+          <span class="live-tag" id="liveStreamTag">● LIVE STREAM</span>
+          <span id="witaClock">--:--:-- WITA</span>
+        </div>
+      </div>
+
+      <nav class="sidebar-nav" id="sidebarNav">
+        <div class="nav-section-label">Utama</div>
+        <button class="nav-item active" data-view="DASHBOARD" onclick="switchView('DASHBOARD')">
+          <span class="nav-left">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+            DASHBOARD
+          </span>
+        </button>
+        <button class="nav-item" data-view="COMPLAIN" onclick="switchView('COMPLAIN')">
+          <span class="nav-left">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+            COMPLAIN
+          </span>
+          <span id="navComplainBadge" class="nav-badge">0</span>
+        </button>
+
+        <div class="nav-section-label">Rekap Inspeksi</div>
+        <button class="nav-item" data-view="REKAP SEMUA" onclick="switchView('REKAP SEMUA')">
+          <span class="nav-left">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/></svg>
+            REKAP SEMUA
+          </span>
+        </button>
+        <button class="nav-item" data-view="REKAP AC" onclick="switchView('REKAP AC')">
+          <span class="nav-left">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M2 12h20M4.93 4.93l14.14 14.14M19.07 4.93L4.93 19.07"/></svg>
+            REKAP AC
+          </span>
+        </button>
+        <button class="nav-item" data-view="REKAP ELECTRICAL" onclick="switchView('REKAP ELECTRICAL')">
+          <span class="nav-left">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            REKAP ELECTRICAL
+          </span>
+        </button>
+        <button class="nav-item" data-view="REKAP PLUMBING & STP" onclick="switchView('REKAP PLUMBING & STP')">
+          <span class="nav-left">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/></svg>
+            REKAP PLUMBING &amp; STP
+          </span>
+        </button>
+        <button class="nav-item" data-view="REKAP GENSET" onclick="switchView('REKAP GENSET')">
+          <span class="nav-left">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="12" rx="2"/><path d="M6 7V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2"/><path d="M12 11v4M10 13h4"/></svg>
+            REKAP GENSET
+          </span>
+        </button>
+
+        <div class="nav-section-label">Utilitas &amp; Panel</div>
+        <button class="nav-item" data-view="GAS" onclick="switchView('GAS')">
+          <span class="nav-left">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>
+            GAS
+          </span>
+        </button>
+        <button class="nav-item" data-view="HYDRANT" onclick="switchView('HYDRANT')">
+          <span class="nav-left">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
+            HYDRANT
+          </span>
+        </button>
+        <button class="nav-item" data-view="UTILITY MALL" onclick="switchView('UTILITY MALL')">
+          <span class="nav-left">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18M5 21V7l8-4v18M19 21V11l-6-4"/></svg>
+            UTILITY MALL
+          </span>
+        </button>
+        <button class="nav-item" data-view="UTILITY CHILLER" onclick="switchView('UTILITY CHILLER')">
+          <span class="nav-left">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8h10M7 12h10M7 16h6"/></svg>
+            UTILITY CHILLER
+          </span>
+        </button>
+        <button class="nav-item" data-view="PUTR" onclick="switchView('PUTR')">
+          <span class="nav-left">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+            PUTR
+          </span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="sync-row">
+          <span>Sinkronisasi Terakhir:</span>
+          <strong id="lastSyncText" style="color:#CBD5E1;">-</strong>
+        </div>
+        <div class="sync-row" id="latencyRow" style="display:none;">
+          <span>Kecepatan Sync:</span>
+          <strong id="syncLatencyText" style="color:#34D399;">-</strong>
+        </div>
+        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;color:#94A3B8;">
+          <input type="checkbox" id="autoSyncToggle" checked onchange="toggleAutoSync()" />
+          <span id="autoSyncLabel">Auto-Sync Live (15 dtk)</span>
+        </label>
+        <button class="btn-mini-dark" onclick="runManualNormalize()" id="btnNormalizeSheet">
+          Normalisasi Jam &amp; Tanggal Sheet
+        </button>
+        <button class="btn-mini-dark" onclick="openConnectionModal()" id="btnOpenConnSidebar" style="border-color:rgba(16,185,129,0.35);color:#A7F3D0;">
+          Status Koneksi &amp; Diagnostik
+        </button>
+      </div>
+    </aside>
+
+    <!-- ==================== MAIN CONTENT ==================== -->
+    <div class="main-area">
+      <!-- Top Header -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="menu-toggle" onclick="toggleSidebar(true)" aria-label="Menu">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          </button>
+          <div>
+            <div class="page-title" id="headerTitle">OPERATIONAL ENGINEERING MONITORING</div>
+            <div class="page-subtitle" id="headerSubtitle">Ringkasan Inspeksi, Level Tangki &amp; BBM, Tren Harian, dan Tindak Lanjut Complain</div>
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <button class="sync-pill" id="btnSheetConn" onclick="openConnectionModal()" title="Status koneksi write-back ke Google Sheets & diagnostik normalisasi">
+            <span id="connDot" style="width:8px;height:8px;border-radius:50%;background:#10B981;display:inline-block;"></span>
+            <span id="connLabel">Koneksi Sheet</span>
+          </button>
+
+          <button class="sync-pill" id="btnSyncNow" onclick="fetchLiveData(true)" title="Muat ulang data terbaru dari Google Sheets">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+            <span>Sync Live</span>
+          </button>
+
+          <div class="notif-wrap">
+            <button class="icon-btn" onclick="toggleNotifDropdown()" aria-label="Notifikasi Operasional">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+              <span id="notifBadge" class="notif-count">0</span>
+            </button>
+            <div id="notifDropdown" class="notif-dropdown">
+              <div class="notif-head">
+                <span>Peringatan Operasional Aktif</span>
+                <button class="link-action" onclick="reopenAlertBanner()">Tampilkan Banner</button>
+              </div>
+              <div id="notifList" class="notif-body"></div>
+            </div>
+          </div>
+
+          <div class="profile-chip">
+            <div class="profile-info">
+              <div class="profile-name">CHIEF ENGINEERING</div>
+              <div class="profile-tz">Asia/Makassar • WITA</div>
+            </div>
+            <div class="avatar-ne">NE</div>
+          </div>
+        </div>
+      </header>
+
+      <!-- Workspace Body -->
+      <main class="content-wrap">
+        <!-- Dynamic Operational Alert Banner -->
+        <section id="alertBanner" class="alert-banner hidden">
+          <div>
+            <div class="alert-banner-title">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+              <span>Perhatian Operasional</span>
+            </div>
+            <div id="alertSummaryText" style="font-size:12.2px;color:#7F1D1D;"></div>
+            <div id="alertChips" class="alert-chips"></div>
+          </div>
+          <button class="btn-close-alert" onclick="dismissAlertBanner()">Tutup</button>
+        </section>
+
+        <!-- Global Filter Bar -->
+        <section class="filter-card">
+          <div class="filter-grid">
+            <div class="field-group">
+              <label class="field-label" for="filterStart">Tanggal Mulai</label>
+              <div class="date-input-wrap">
+                <input type="text" id="filterStart" class="input-ctrl" placeholder="dd/mm/yyyy" maxlength="10" onchange="onDateTextChange('start')" />
+                <button type="button" class="date-picker-btn" onclick="openNativeDate('start')" title="Pilih tanggal">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                </button>
+                <input type="date" id="nativeStart" class="hidden-native-date" onchange="onNativeDatePicked('start')" />
+              </div>
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="filterEnd">Tanggal Akhir</label>
+              <div class="date-input-wrap">
+                <input type="text" id="filterEnd" class="input-ctrl" placeholder="dd/mm/yyyy" maxlength="10" onchange="onDateTextChange('end')" />
+                <button type="button" class="date-picker-btn" onclick="openNativeDate('end')" title="Pilih tanggal">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                </button>
+                <input type="date" id="nativeEnd" class="hidden-native-date" onchange="onNativeDatePicked('end')" />
+              </div>
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="filterShift">Shift</label>
+              <select id="filterShift" class="select-ctrl" onchange="applyFilters()">
+                <option value="">Semua Shift</option>
+                <option value="SHIFT 1">SHIFT 1</option>
+                <option value="SHIFT 2">SHIFT 2</option>
+                <option value="SHIFT 3">SHIFT 3</option>
+              </select>
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="filterStaff">Nama Staf</label>
+              <select id="filterStaff" class="select-ctrl" onchange="applyFilters()">
+                <option value="">Semua Staf</option>
+              </select>
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="filterFungsi">Jenis Aktivitas</label>
+              <select id="filterFungsi" class="select-ctrl" onchange="applyFilters()">
+                <option value="">Semua Fungsi</option>
+              </select>
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="filterSearch">Cari (ID / Lokasi / Temuan)</label>
+              <input type="text" id="filterSearch" class="input-ctrl" placeholder="Ketik ID, lokasi, temuan..." oninput="applyFilters()" />
+            </div>
+          </div>
+
+          <div class="filter-actions-row">
+            <div class="quick-ranges">
+              <button class="btn-range active" data-range="all" onclick="setQuickRange('all')">Semua Data</button>
+              <button class="btn-range" data-range="today" onclick="setQuickRange('today')">Hari Ini</button>
+              <button class="btn-range" data-range="7d" onclick="setQuickRange('7d')">7 Hari Terakhir</button>
+              <button class="btn-range" data-range="month" onclick="setQuickRange('month')">Bulan Ini</button>
+              <span id="activeFilterNote" class="active-filter-note"></span>
+            </div>
+            <button class="btn-reset" onclick="resetFilters()">Reset Filter</button>
+          </div>
+        </section>
+
+        <!-- ==================== DASHBOARD VIEW ==================== -->
+        <div id="viewDashboard" style="display:flex;flex-direction:column;gap:16px;">
+          <!-- 4 KPI Cards -->
+          <section class="kpi-grid">
+            <div class="kpi-card" style="--accent:#2563EB;">
+              <div class="kpi-top">
+                <div class="kpi-label">Total Inspeksi (ID Unik)</div>
+                <span id="kpiInspeksiDelta" class="kpi-badge">+0 terbaru</span>
+              </div>
+              <div id="kpiTotalInspeksi" class="kpi-value">0</div>
+              <div class="kpi-meta">
+                <span class="meta-pill">Daily: <strong id="kpiDailyCount">0</strong></span>
+                <span class="meta-pill">PM: <strong id="kpiPmCount">0</strong></span>
+                <span class="meta-pill">Complain: <strong id="kpiCompRefCount">0</strong></span>
+              </div>
+            </div>
+
+            <div class="kpi-card" style="--accent:#10B981;cursor:pointer;" onclick="openRekapWithSubtab('NOK')" title="Sumber: sheet inspeksi detail — klik untuk melihat item Kurang/Tidak Baik">
+              <div class="kpi-top">
+                <div class="kpi-label">Item Pemeriksaan <span style="font-weight:600;color:#94A3B8;font-size:10px;text-transform:none;">(inspeksi detail)</span></div>
+                <span id="kpiItemDelta" class="kpi-badge green">+0 terbaru</span>
+              </div>
+              <div id="kpiTotalItems" class="kpi-value">0</div>
+              <div class="kpi-meta">
+                <span class="meta-pill ok">Baik: <strong id="kpiItemBaik">0</strong></span>
+                <span class="meta-pill nok">Kurang/Tdk Baik: <strong id="kpiItemNok">0</strong></span>
+              </div>
+            </div>
+
+            <div class="kpi-card" style="--accent:#F59E0B;">
+              <div class="kpi-top">
+                <div class="kpi-label">Temuan &amp; Complain</div>
+                <span id="kpiComplainDelta" class="kpi-badge amber">+0 terbaru</span>
+              </div>
+              <div id="kpiTotalComplain" class="kpi-value">0</div>
+              <div class="kpi-meta">
+                <span class="meta-pill ok">Done/Selesai: <strong id="kpiCompDone">0</strong></span>
+                <span class="meta-pill nok">Belum Done: <strong id="kpiCompOpen">0</strong></span>
+              </div>
+            </div>
+
+            <div class="kpi-card" style="--accent:#6366F1;">
+              <div class="kpi-top">
+                <div class="kpi-label">Penyelesaian Complain</div>
+                <span id="kpiStaffActiveBadge" class="kpi-badge">0 Staf Aktif</span>
+              </div>
+              <div id="kpiCompRate" class="kpi-value">0%</div>
+              <div class="kpi-meta">
+                <span class="meta-pill">Rasio 1 ID Unik Selesai</span>
+                <span class="meta-pill nok" id="kpiOverdueBadge">0 &gt; 24 jam</span>
+              </div>
+            </div>
+          </section>
+
+          <!-- Monitoring Level Tangki & Bahan Bakar -->
+          <section class="card">
+            <div class="card-header">
+              <div>
+                <div class="card-title">Monitoring Level Tangki &amp; Bahan Bakar (Data Terbaru)</div>
+                <div class="card-subtitle">Otomatis dari GWT, Tangki Recycle, Solar Hydrant Pump, BBM Genset &amp; Gas Central (Hijau ≥ 60%, Kuning 40–59%, Merah &lt; 40%)</div>
+              </div>
+              <span class="badge badge-slate">Update Otomatis Live</span>
+            </div>
+            <div id="tankFuelGrid" class="tank-grid"></div>
+          </section>
+
+          <!-- Grafik Tren Aktivitas Inspeksi Harian -->
+          <section class="card">
+            <div class="card-header">
+              <div>
+                <div class="card-title">Tren Aktivitas Inspeksi Harian</div>
+                <div class="card-subtitle">Stacked Column per hari (Daily Check vs Plan PM vs Complain) — berbasis ID Unik sesuai filter aktif</div>
+              </div>
+              <span id="trendSummaryBadge" class="badge badge-blue">0 Hari Tercatat</span>
+            </div>
+            <div class="chart-box">
+              <canvas id="chartDailyTrend"></canvas>
+            </div>
+          </section>
+
+          <!-- Baris Visualisasi 2 Kolom (1): Donut Complain + Aktivitas per Fungsi -->
+          <section class="grid-2-weighted">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <div class="card-title">Donut Chart Penyelesaian Temuan / Complain</div>
+                  <div class="card-subtitle">Persentase &amp; rasio Done vs Belum Done berbasis 1 ID Complain unik</div>
+                </div>
+              </div>
+              <div class="donut-layout">
+                <div class="donut-wrap">
+                  <canvas id="chartComplainDonut"></canvas>
+                  <div class="donut-center">
+                    <div id="donutCenterPct" class="donut-pct">0%</div>
+                    <div class="donut-lbl">Selesai</div>
+                  </div>
+                </div>
+                <div class="donut-stats">
+                  <div class="stat-row">
+                    <span><span class="stat-dot" style="background:#10B981;"></span>Selesai (DONE / SELESAI)</span>
+                    <strong id="donutDoneVal">0</strong>
+                  </div>
+                  <div class="stat-row">
+                    <span><span class="stat-dot" style="background:#EF4444;"></span>Belum Done</span>
+                    <strong id="donutOpenVal">0</strong>
+                  </div>
+                  <div class="stat-row">
+                    <span><span class="stat-dot" style="background:#2563EB;"></span>Daily Check (ID Unik)</span>
+                    <strong id="donutDailyVal">0</strong>
+                  </div>
+                  <div class="stat-row">
+                    <span><span class="stat-dot" style="background:#6366F1;"></span>Plan PM (ID Unik)</span>
+                    <strong id="donutPmVal">0</strong>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <div class="card-title">Aktivitas Per Fungsi</div>
+                  <div class="card-subtitle">Klik batang fungsi untuk memfilter seluruh dashboard secara instan</div>
+                </div>
+                <button id="btnClearFuncFilter" class="link-action" style="display:none;" onclick="clearFunctionFilter()">Hapus Filter Fungsi</button>
+              </div>
+              <div class="chart-box">
+                <canvas id="chartByFunction"></canvas>
+              </div>
+            </div>
+          </section>
+
+          <!-- Baris Visualisasi 2 Kolom (2): Kinerja Staf + Rekap Aktivitas & Complain per Fungsi -->
+          <section class="grid-2">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <div class="card-title">Grafik Kinerja &amp; Prospek Kerja Staf</div>
+                  <div class="card-subtitle">Klik batang staf untuk membuka detail aktivitas &amp; tindak lanjut staf</div>
+                </div>
+              </div>
+              <div class="chart-box-lg">
+                <canvas id="chartStaffPerformance"></canvas>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <div class="card-title">Rekap Aktivitas &amp; Complain Per Fungsi</div>
+                  <div class="card-subtitle">Klik angka Complain Baru / Belum Done untuk membuka daftar complain fungsi terkait</div>
+                </div>
+              </div>
+              <div class="table-wrap" style="max-height:310px;overflow-y:auto;">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Fungsi</th>
+                      <th class="num-cell">Daily Check</th>
+                      <th class="num-cell">Plan PM</th>
+                      <th class="num-cell">Complain Baru</th>
+                      <th class="num-cell">Belum Done</th>
+                      <th class="num-cell">Selesai (Done)</th>
+                    </tr>
+                  </thead>
+                  <tbody id="funcRecapBody"></tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+
+          <!-- Baris 3 Kartu Bawah -->
+          <section class="grid-3">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <div class="card-title">Aktivitas Staf Terbaru</div>
+                  <div class="card-subtitle">Inspeksi unik terbaru</div>
+                </div>
+                <button class="link-action" onclick="switchView('REKAP SEMUA')">Lihat semua →</button>
+              </div>
+              <div id="latestActivitiesList" class="feed-list"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <div class="card-title">Complain Terbaru</div>
+                  <div class="card-subtitle">Status &amp; ringkasan tindakan</div>
+                </div>
+                <button class="link-action" onclick="switchView('COMPLAIN')">Kelola semua →</button>
+              </div>
+              <div id="latestComplainsList" class="feed-list"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <div class="card-title">Ringkasan Kinerja Staf</div>
+                  <div class="card-subtitle">Top kontribusi aktivitas (ID Unik)</div>
+                </div>
+                <span class="badge badge-indigo">Ranking</span>
+              </div>
+              <div id="topStaffList" class="feed-list"></div>
+            </div>
+          </section>
+        </div>
+
+        <!-- ==================== DYNAMIC SUB-PAGE VIEW (COMPLAIN / REKAP / UTILITY) ==================== -->
+        <section id="viewTablePage" class="card" style="display:none;">
+          <div class="subtab-bar">
+            <div>
+              <div class="card-title" id="tablePageTitle">DATA OPERASIONAL</div>
+              <div class="card-subtitle" id="tablePageSubtitle">Data terfilter secara real-time berdasarkan ID Unik</div>
+            </div>
+            <div class="subtabs" id="tableSubTabs"></div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead id="dynamicTableHead"></thead>
+              <tbody id="dynamicTableBody"></tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL UPDATE COMPLAIN ==================== -->
+  <div id="complainModal" class="modal-overlay" onclick="if(event.target===this) closeModal('complainModal')">
+    <div class="modal-box">
+      <div class="modal-header">
+        <div class="modal-title" id="compModalTitle">Kelola Tindak Lanjut Complain</div>
+        <button class="modal-close" onclick="closeModal('complainModal')">×</button>
+      </div>
+      <div class="modal-body">
+        <div id="compModalInfo" style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;padding:10px 12px;font-size:12px;"></div>
+        <input type="hidden" id="editCompId" />
+        <div class="form-grid-2">
+          <div class="field-group">
+            <label class="field-label" for="editCompStatus">Status Complain</label>
+            <select id="editCompStatus" class="select-ctrl">
+              <option value="DONE">DONE</option>
+              <option value="SELESAI">SELESAI</option>
+              <option value="BELUM DONE">BELUM DONE</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="editCompJamSelesai">Jam Selesai (HH:mm:ss / otomatis WITA)</label>
+            <input type="text" id="editCompJamSelesai" class="input-ctrl" placeholder="Contoh: 14:30:00 atau 14.30" />
+          </div>
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="editCompTindakan">Tindakan Penyelesaian</label>
+          <textarea id="editCompTindakan" class="input-ctrl" placeholder="Tuliskan tindakan perbaikan yang telah dilakukan..."></textarea>
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="editCompAlasan">Alasan Belum Done (jika status BELUM DONE)</label>
+          <input type="text" id="editCompAlasan" class="input-ctrl" placeholder="Contoh: Menunggu sparepart / lanjut shift berikutnya" />
+        </div>
+        <div class="form-grid-2">
+          <div class="field-group">
+            <label class="field-label" for="editCompSerahShift">Serah Terima ke Shift</label>
+            <select id="editCompSerahShift" class="select-ctrl">
+              <option value="">— Tidak ada —</option>
+              <option value="SHIFT 1">SHIFT 1</option>
+              <option value="SHIFT 2">SHIFT 2</option>
+              <option value="SHIFT 3">SHIFT 3</option>
+            </select>
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="editCompCatatanSerah">Catatan Serah Terima</label>
+            <input type="text" id="editCompCatatanSerah" class="input-ctrl" placeholder="Catatan singkat untuk shift lanjutan" />
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn-outline" onclick="closeModal('complainModal')">Batal</button>
+        <button class="btn-primary" id="btnSaveComplain" onclick="saveComplainUpdate()">Simpan ke Spreadsheet</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL DETAIL INSPEKSI / STAF ==================== -->
+  <div id="detailModal" class="modal-overlay" onclick="if(event.target===this) closeModal('detailModal')">
+    <div class="modal-box" style="width:720px;">
+      <div class="modal-header">
+        <div class="modal-title" id="detailModalTitle">Detail</div>
+        <button class="modal-close" onclick="closeModal('detailModal')">×</button>
+      </div>
+      <div class="modal-body" id="detailModalBody"></div>
+      <div class="modal-footer" id="detailModalFooter">
+        <button class="btn-outline" onclick="closeModal('detailModal')">Tutup</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL KONEKSI SPREADSHEET & DIAGNOSTIK ==================== -->
+  <div id="connectionModal" class="modal-overlay" onclick="if(event.target===this) closeModal('connectionModal')">
+    <div class="modal-box" style="width:min(780px, 95vw);">
+      <div class="modal-header">
+        <div class="modal-title">Koneksi Live Google Sheets &amp; Diagnostik Normalisasi</div>
+        <button class="modal-close" onclick="closeModal('connectionModal')">×</button>
+      </div>
+      <div class="modal-body">
+        <div id="connStatusBox" style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;padding:12px;font-size:12px;display:flex;flex-direction:column;gap:6px;"></div>
+
+        <div id="connUrlSection" class="field-group" style="margin-top:4px;">
+          <label class="field-label" for="inputAppsScriptUrl">URL Web App Google Apps Script (untuk Write-Back Langsung ke Spreadsheet)</label>
+          <input type="url" id="inputAppsScriptUrl" class="input-ctrl" placeholder="https://script.google.com/macros/s/.../exec" />
+          <div style="font-size:11.5px;color:#64748B;margin-top:4px;line-height:1.5;">
+            Cara menghubungkan write-back (1 menit): Buka Google Sheet → <strong>Ekstensi → Apps Script</strong> → tempel isi <code>Code.gs</code> → klik <strong>Terapkan (Deploy) → Aplikasi Web</strong> (Execute as: <em>Me</em>, Access: <em>Anyone</em>) → salin URL <code>/exec</code> ke kolom di atas.
+            <button type="button" class="link-action" onclick="copyCodeGs()" style="margin-left:6px;">Salin Kode Code.gs</button>
+          </div>
+        </div>
+
+        <div style="margin-top:4px;">
+          <div style="font-weight:700;font-size:12px;margin-bottom:6px;color:#0F172A;">
+            Diagnostik Anomali Jam &amp; Tanggal Tertukar (Auto-Normalisasi Live)
+          </div>
+          <div id="anomalyDiagBox" class="table-wrap" style="max-height:200px;overflow-y:auto;"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn-outline" onclick="closeModal('connectionModal')">Tutup</button>
+        <button class="btn-primary" id="btnSaveConnUrl" onclick="saveAppsScriptConnection()">Simpan &amp; Tes Koneksi</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    // ========================================================================
+    // STATE APLIKASI LIVE
+    // ========================================================================
+    const STATE = {
+      raw: null,
+      activeView: 'DASHBOARD',
+      activeSubTab: 'ALL',
+      quickRange: 'all',
+      alertDismissed: false,
+      autoSyncTimer: null,
+      isSyncing: false,
+      charts: {
+        dailyTrend: null,
+        complainDonut: null,
+        byFunction: null,
+        staffPerf: null
+      },
+      filtered: {
+        inspections: [],
+        complains: []
+      }
+    };
+
+    // ========================================================================
+    // INISIALISASI & JAM LIVE WITA (Asia/Makassar)
+    // ========================================================================
+    function startWitaClock() {
+      function tick() {
+        try {
+          const fmt = new Intl.DateTimeFormat('id-ID', {
+            timeZone: 'Asia/Makassar',
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+            hour12: false
+          });
+          document.getElementById('witaClock').textContent = fmt.format(new Date()).replace(/\./g, ':') + ' WITA';
+        } catch (e) {
+          document.getElementById('witaClock').textContent = 'WITA';
+        }
+      }
+      tick();
+      setInterval(tick, 1000);
+    }
+
+    // ========================================================================
+    // DETEKSI MODE OTOMATIS: GAS NATIVE / NODE SERVER / GITHUB PAGES (DIRECT)
+    // ========================================================================
+    STATE.runtimeMode = 'direct'; // 'gas' | 'server' | 'direct'
+
+    function isGasMode() {
+      return typeof google !== 'undefined' && google.script && google.script.run;
+    }
+
+    function isDirectMode() {
+      return STATE.runtimeMode === 'direct';
+    }
+
+    async function detectRuntimeMode() {
+      if (isGasMode()) return 'gas';
+      const host = (window.location && window.location.hostname) || '';
+      const proto = (window.location && window.location.protocol) || '';
+      // Langsung mode direct jika file:// atau domain GitHub Pages / hosting statis umum
+      if (proto === 'file:' || /\.github\.io$/i.test(host) || /\.pages\.dev$/i.test(host) || /\.netlify\.app$/i.test(host)) {
+        return 'direct';
+      }
+      // Uji cepat apakah Node server.js (/api/health) aktif di origin ini
+      try {
+        const ctrl = new AbortController();
+        const t = setTimeout(function () { ctrl.abort(); }, 1800);
+        const res = await fetch('/api/health', { cache: 'no-store', signal: ctrl.signal });
+        clearTimeout(t);
+        if (res.ok) {
+          const j = await res.json();
+          if (j && j.ok) return 'server';
+        }
+      } catch (e) {}
+      return 'direct';
+    }
+
+    window.addEventListener('DOMContentLoaded', function () {
+      startWitaClock();
+
+      detectRuntimeMode().then(function (mode) {
+        STATE.runtimeMode = mode;
+        if (mode === 'gas') {
+          document.getElementById('autoSyncLabel').textContent = 'Auto-Sync tiap 45 detik';
+          document.getElementById('liveStreamTag').textContent = '● GAS LIVE';
+        } else if (mode === 'server') {
+          document.getElementById('autoSyncLabel').textContent = 'Auto-Sync Live (15 dtk)';
+          document.getElementById('liveStreamTag').textContent = '● LIVE STREAM';
+          setupLiveStream();
+        } else {
+          document.getElementById('autoSyncLabel').textContent = 'Auto-Sync Live (20 dtk)';
+          document.getElementById('liveStreamTag').textContent = '● DIRECT LIVE';
+        }
+        fetchLiveData(false);
+        setupAutoSync();
+      });
+
+      document.addEventListener('click', function (ev) {
+        const dd = document.getElementById('notifDropdown');
+        if (dd && dd.classList.contains('open') && !ev.target.closest('.notif-wrap')) {
+          dd.classList.remove('open');
+        }
+      });
+    });
+
+    function setupLiveStream() {
+      if (typeof EventSource === 'undefined') return;
+      try {
+        if (STATE.sse) STATE.sse.close();
+        const es = new EventSource('/api/stream');
+        STATE.sse = es;
+        es.addEventListener('connected', function () {
+          document.getElementById('liveStreamTag').textContent = '● LIVE STREAM';
+        });
+        es.addEventListener('update', function (ev) {
+          const enabled = document.getElementById('autoSyncToggle').checked;
+          const modalOpen = document.querySelector('.modal-overlay.open');
+          if (!enabled || modalOpen || STATE.isSyncing) return;
+          try {
+            const info = JSON.parse(ev.data || '{}');
+            if (info.changed) {
+              fetchLiveData(false, true);
+            }
+          } catch (e) {
+            fetchLiveData(false, true);
+          }
+        });
+        es.onerror = function () {
+          document.getElementById('liveStreamTag').textContent = '● RECONNECTING';
+        };
+      } catch (e) {}
+    }
+
+    function setupAutoSync() {
+      if (STATE.autoSyncTimer) clearInterval(STATE.autoSyncTimer);
+      const intervalMs = STATE.runtimeMode === 'gas' ? 45000 : (STATE.runtimeMode === 'server' ? 15000 : 20000);
+      STATE.autoSyncTimer = setInterval(function () {
+        const enabled = document.getElementById('autoSyncToggle').checked;
+        const modalOpen = document.querySelector('.modal-overlay.open');
+        if (enabled && !modalOpen && !STATE.isSyncing) {
+          fetchLiveData(false);
+        }
+      }, intervalMs);
+    }
+
+    function toggleAutoSync() {
+      const enabled = document.getElementById('autoSyncToggle').checked;
+      const secs = STATE.runtimeMode === 'gas' ? 45 : (STATE.runtimeMode === 'server' ? 15 : 20);
+      showToast(enabled ? 'Auto-Sync aktif (setiap ' + secs + ' detik).' : 'Auto-Sync dijeda.', 'default');
+    }
+
+    function applyIncomingData(data, manual, fromPush) {
+      STATE.raw = data;
+      document.getElementById('lastSyncText').textContent = (data.meta && data.meta.syncedAt)
+        ? data.meta.syncedAt.split(' ')[1] + ' WITA'
+        : '-';
+
+      if (data.meta && typeof data.meta.latencyMs === 'number') {
+        document.getElementById('latencyRow').style.display = 'flex';
+        document.getElementById('syncLatencyText').textContent = data.meta.latencyMs + ' ms (' + (data.meta.tabsLoaded || 0) + ' tab)';
+      }
+
+      updateConnectionIndicator(data.meta || {});
+      populateFilterDropdowns();
+      applyFilters();
+
+      if (manual) {
+        const lat = (data.meta && typeof data.meta.latencyMs === 'number') ? ' (' + data.meta.latencyMs + ' ms)' : '';
+        showToast('Data berhasil disinkronkan secara live dari Google Sheets' + lat + '.', 'success');
+      } else if (fromPush) {
+        showToast('Pembaruan live terdeteksi dari Spreadsheet/AppSheet — dashboard diperbarui!', 'success');
+      }
+    }
+
+    function updateConnectionIndicator(meta) {
+      const dot = document.getElementById('connDot');
+      const lbl = document.getElementById('connLabel');
+      if (!dot || !lbl) return;
+      if (STATE.runtimeMode === 'gas') {
+        dot.style.background = '#10B981';
+        lbl.textContent = 'Sheet Aktif (GAS)';
+      } else if (meta.writeBackReady) {
+        dot.style.background = '#10B981';
+        lbl.textContent = 'Write-Back Aktif';
+      } else {
+        dot.style.background = '#F59E0B';
+        lbl.textContent = 'Read Live (Setup Write)';
+      }
+    }
+
+    // ========================================================================
+    // FETCH LIVE DATA (TRIPLE MODE: GAS / NODE SERVER / GITHUB PAGES DIRECT)
+    // ========================================================================
+    function fetchLiveData(manual, fromPush) {
+      if (STATE.isSyncing) return;
+      STATE.isSyncing = true;
+      setLoading(true);
+
+      if (STATE.runtimeMode === 'gas') {
+        google.script.run
+          .withSuccessHandler(function (data) {
+            STATE.isSyncing = false;
+            setLoading(false);
+            applyIncomingData(data, manual, fromPush);
+          })
+          .withFailureHandler(function (err) {
+            STATE.isSyncing = false;
+            setLoading(false);
+            showToast('Gagal sinkronisasi: ' + (err && err.message ? err.message : err), 'error');
+          })
+          .getDashboardData(!!manual);
+        return;
+      }
+
+      if (STATE.runtimeMode === 'direct') {
+        if (!window.NipahDirectClient) {
+          STATE.isSyncing = false;
+          setLoading(false);
+          showToast('File sheets-live-client.js tidak ditemukan.', 'error');
+          return;
+        }
+        window.NipahDirectClient.fetchLiveDashboardDirect()
+          .then(function (data) {
+            STATE.isSyncing = false;
+            setLoading(false);
+            applyIncomingData(data, manual, fromPush);
+          })
+          .catch(function (err) {
+            STATE.isSyncing = false;
+            setLoading(false);
+            showToast('Gagal sinkronisasi langsung dari Google Sheets: ' + (err && err.message ? err.message : err), 'error');
+          });
+        return;
+      }
+
+      const url = manual ? '/api/data?force=1&_=' + Date.now() : '/api/data?_=' + Date.now();
+      fetch(url, { cache: 'no-store' })
+        .then(function (r) {
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          return r.json();
+        })
+        .then(function (data) {
+          STATE.isSyncing = false;
+          setLoading(false);
+          if (data && data.ok === false) throw new Error(data.error || 'Gagal memuat data');
+          applyIncomingData(data, manual, fromPush);
+        })
+        .catch(function (err) {
+          STATE.isSyncing = false;
+          setLoading(false);
+          showToast('Gagal sinkronisasi live: ' + (err && err.message ? err.message : err), 'error');
+        });
+    }
+
+    function runManualNormalize() {
+      const btn = document.getElementById('btnNormalizeSheet');
+      btn.disabled = true;
+      btn.textContent = 'Memproses Normalisasi...';
+      setLoading(true);
+
+      if (STATE.runtimeMode === 'gas') {
+        google.script.run
+          .withSuccessHandler(function (res) {
+            btn.disabled = false;
+            btn.textContent = 'Normalisasi Jam & Tanggal Sheet';
+            setLoading(false);
+            showToast(res && res.message ? res.message : 'Normalisasi selesai.', 'success');
+            fetchLiveData(true);
+          })
+          .withFailureHandler(function (err) {
+            btn.disabled = false;
+            btn.textContent = 'Normalisasi Jam & Tanggal Sheet';
+            setLoading(false);
+            showToast('Gagal normalisasi: ' + (err && err.message ? err.message : err), 'error');
+          })
+          .normalizeAllSheetsManual();
+        return;
+      }
+
+      if (STATE.runtimeMode === 'direct' && window.NipahDirectClient) {
+        window.NipahDirectClient.postAppsScriptDirect('normalizeAll', {})
+          .then(function (body) {
+            btn.disabled = false;
+            btn.textContent = 'Normalisasi Jam & Tanggal Sheet';
+            setLoading(false);
+            if (!body || !body.ok) {
+              showToast((body && body.error) || 'Gagal normalisasi spreadsheet.', 'error');
+              if (body && body.needsSetup) openConnectionModal();
+              return;
+            }
+            showToast(body.message || 'Normalisasi jam & tanggal di Google Sheets selesai.', 'success');
+            fetchLiveData(true);
+          })
+          .catch(function (err) {
+            btn.disabled = false;
+            btn.textContent = 'Normalisasi Jam & Tanggal Sheet';
+            setLoading(false);
+            showToast('Gagal normalisasi: ' + (err && err.message ? err.message : err), 'error');
+          });
+        return;
+      }
+
+      fetch('/api/normalize', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+        .then(function (r) { return r.json().then(function (j) { return { status: r.status, body: j }; }); })
+        .then(function (res) {
+          btn.disabled = false;
+          btn.textContent = 'Normalisasi Jam & Tanggal Sheet';
+          setLoading(false);
+          if (!res.body || !res.body.ok) {
+            showToast((res.body && res.body.error) || 'Gagal normalisasi spreadsheet.', 'error');
+            if (res.status === 428 || (res.body && res.body.needsSetup)) {
+              openConnectionModal();
+            }
+            return;
+          }
+          if (res.body.data) {
+            applyIncomingData(res.body.data, false, false);
+          } else {
+            fetchLiveData(true);
+          }
+          showToast(res.body.message || 'Normalisasi jam & tanggal di Google Sheets selesai.', 'success');
+        })
+        .catch(function (err) {
+          btn.disabled = false;
+          btn.textContent = 'Normalisasi Jam & Tanggal Sheet';
+          setLoading(false);
+          showToast('Gagal normalisasi: ' + (err && err.message ? err.message : err), 'error');
+        });
+    }
+
+    function openConnectionModal() {
+      const meta = (STATE.raw && STATE.raw.meta) || {};
+      const anomalies = meta.anomalies || { dateFixes: [], timeFixes: [] };
+      const dateFixes = anomalies.dateFixes || [];
+      const timeFixes = anomalies.timeFixes || [];
+
+      const box = document.getElementById('connStatusBox');
+      const modeText = STATE.runtimeMode === 'gas'
+        ? 'Google Apps Script Web App (Native Read + Write)'
+        : (STATE.runtimeMode === 'server'
+          ? 'Fast Live Server (Parallel Read + SSE Stream)'
+          : 'GitHub Pages / Static Direct Live (Parallel Browser Sync 24 Tab)');
+      const wbBadge = (STATE.runtimeMode === 'gas' || meta.writeBackReady)
+        ? '<span class="badge badge-green">TERHUBUNG (Langsung Update Spreadsheet)</span>'
+        : '<span class="badge badge-amber">BELUM DIATUR (Read Live Aktif)</span>';
+
+      box.innerHTML =
+        '<div><strong>Mode Dashboard:</strong> ' + esc(modeText) + '</div>' +
+        '<div><strong>Status Write-Back:</strong> ' + wbBadge + '</div>' +
+        '<div><strong>Spreadsheet ID:</strong> <code>' + esc(meta.spreadsheetId || '1vXKVv3U5PhGMDSSQ1BKaEpH_0xX2wv2Xm1XqLIryGDU') + '</code></div>' +
+        '<div><strong>Sinkronisasi Terakhir:</strong> ' + esc(meta.syncedAt || '-') + ' WITA' +
+          (typeof meta.latencyMs === 'number' ? ' • <strong>' + meta.latencyMs + ' ms</strong> (' + (meta.tabsLoaded || 0) + '/' + (meta.tabsTotal || 24) + ' tab)' : '') +
+        '</div>';
+
+      const urlSection = document.getElementById('connUrlSection');
+      const saveBtn = document.getElementById('btnSaveConnUrl');
+      if (STATE.runtimeMode === 'gas') {
+        urlSection.style.display = 'none';
+        saveBtn.style.display = 'none';
+      } else {
+        urlSection.style.display = 'flex';
+        saveBtn.style.display = 'inline-flex';
+        if (STATE.runtimeMode === 'direct' && window.NipahDirectClient) {
+          document.getElementById('inputAppsScriptUrl').value = window.NipahDirectClient.getAppsScriptUrl();
+        } else {
+          fetch('/api/config').then(function (r) { return r.json(); }).then(function (cfg) {
+            if (cfg && typeof cfg.appsScriptUrl === 'string') {
+              document.getElementById('inputAppsScriptUrl').value = cfg.appsScriptUrl;
+            }
+          }).catch(function () {});
+        }
+      }
+
+      const diagBox = document.getElementById('anomalyDiagBox');
+      const allAnom = [];
+      dateFixes.forEach(function (x) { allAnom.push({ type: 'TANGGAL TERTUKAR / TYPO', id: x.id, sheet: x.sheet, from: x.from, to: x.to }); });
+      timeFixes.forEach(function (x) { allAnom.push({ type: 'FORMAT JAM TITIK', id: x.id, sheet: x.sheet, from: x.from, to: x.to }); });
+
+      if (!allAnom.length) {
+        diagBox.innerHTML = '<div class="empty-state" style="padding:14px;">Semua format jam (HH:mm:ss) dan tanggal (dd/mm/yyyy) sudah rapi.</div>';
+      } else {
+        diagBox.innerHTML = '<table><thead><tr><th>Jenis</th><th>ID</th><th>Sheet</th><th>Nilai Mentah</th><th>Hasil Normalisasi</th></tr></thead><tbody>' +
+          allAnom.map(function (a) {
+            const cls = a.type.indexOf('JAM') !== -1 ? 'badge-blue' : 'badge-amber';
+            return '<tr>' +
+              '<td><span class="badge ' + cls + '">' + esc(a.type) + '</span></td>' +
+              '<td><strong>' + esc(a.id) + '</strong></td>' +
+              '<td>' + esc(a.sheet) + '</td>' +
+              '<td style="color:#DC2626;font-family:JetBrains Mono,monospace;">' + esc(a.from) + '</td>' +
+              '<td style="color:#059669;font-weight:700;font-family:JetBrains Mono,monospace;">' + esc(a.to) + '</td>' +
+            '</tr>';
+          }).join('') + '</tbody></table>';
+      }
+
+      document.getElementById('connectionModal').classList.add('open');
+    }
+
+    function saveAppsScriptConnection() {
+      const urlVal = document.getElementById('inputAppsScriptUrl').value.trim();
+      const btn = document.getElementById('btnSaveConnUrl');
+      btn.disabled = true;
+      btn.textContent = 'Menguji Koneksi...';
+
+      if (STATE.runtimeMode === 'direct' && window.NipahDirectClient) {
+        window.NipahDirectClient.setAppsScriptUrl(urlVal);
+        if (!urlVal) {
+          btn.disabled = false;
+          btn.textContent = 'Simpan & Tes Koneksi';
+          if (STATE.raw && STATE.raw.meta) STATE.raw.meta.writeBackReady = false;
+          updateConnectionIndicator({ writeBackReady: false });
+          closeModal('connectionModal');
+          showToast('URL Write-Back dikosongkan.', 'default');
+          return;
+        }
+        window.NipahDirectClient.postAppsScriptDirect('ping', {}, urlVal)
+          .then(function (ping) {
+            btn.disabled = false;
+            btn.textContent = 'Simpan & Tes Koneksi';
+            if (!ping || !ping.ok) {
+              showToast('URL tersimpan di browser, namun tes koneksi gagal: ' + ((ping && ping.error) || 'Periksa akses Deploy Anyone'), 'error');
+              return;
+            }
+            if (STATE.raw && STATE.raw.meta) STATE.raw.meta.writeBackReady = true;
+            updateConnectionIndicator({ writeBackReady: true });
+            closeModal('connectionModal');
+            showToast('Write-Back Spreadsheet TERHUBUNG & terverifikasi langsung!', 'success');
+          })
+          .catch(function (err) {
+            btn.disabled = false;
+            btn.textContent = 'Simpan & Tes Koneksi';
+            showToast('Tes koneksi gagal: ' + err.message, 'error');
+          });
+        return;
+      }
+
+      fetch('/api/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ appsScriptUrl: urlVal, testConnection: !!urlVal })
+      })
+        .then(function (r) { return r.json(); })
+        .then(function (res) {
+          btn.disabled = false;
+          btn.textContent = 'Simpan & Tes Koneksi';
+          if (!res || !res.ok) {
+            showToast('Gagal menyimpan konfigurasi: ' + ((res && res.error) || 'Unknown error'), 'error');
+            return;
+          }
+          if (urlVal && res.ping && !res.ping.ok) {
+            showToast('URL tersimpan, namun tes koneksi gagal: ' + (res.ping.error || 'Periksa akses Deploy Anyone'), 'error');
+            return;
+          }
+          updateConnectionIndicator({ writeBackReady: !!res.writeBackReady });
+          closeModal('connectionModal');
+          showToast(urlVal ? 'Write-Back Spreadsheet TERHUBUNG & terverifikasi!' : 'URL Write-Back dikosongkan.', 'success');
+        })
+        .catch(function (err) {
+          btn.disabled = false;
+          btn.textContent = 'Simpan & Tes Koneksi';
+          showToast('Gagal menyimpan: ' + err.message, 'error');
+        });
+    }
+
+    function copyCodeGs() {
+      const codeUrl = STATE.runtimeMode === 'server' ? '/api/code-gs' : './Code.gs';
+      fetch(codeUrl)
+        .then(function (r) {
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          return r.text();
+        })
+        .then(function (txt) {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            return navigator.clipboard.writeText(txt).then(function () {
+              showToast('Kode Code.gs berhasil disalin ke clipboard! Tempel di Apps Script lalu Deploy Web App.', 'success');
+            });
+          }
+          showToast('Buka file Code.gs di repository untuk menyalin kode.', 'default');
+        })
+        .catch(function () {
+          showToast('Buka file Code.gs di repository untuk menyalin kode.', 'default');
+        });
+    }
+
+    function setLoading(active) {
+      document.getElementById('loadingBar').classList.toggle('active', !!active);
+      document.getElementById('btnSyncNow').classList.toggle('syncing', !!active);
+    }
+
+    // ========================================================================
+    // HELPER TANGGAL (dd/mm/yyyy <-> yyyy-mm-dd) & ESCAPE HTML
+    // ========================================================================
+    function esc(str) {
+      return String(str === null || str === undefined ? '' : str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function dmyToIso(dmy) {
+      const m = String(dmy || '').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+      if (!m) return '';
+      const d = m[1].padStart(2, '0');
+      const mo = m[2].padStart(2, '0');
+      const y = m[3];
+      return y + '-' + mo + '-' + d;
+    }
+
+    function isoToDmy(iso) {
+      const m = String(iso || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (!m) return '';
+      return m[3] + '/' + m[2] + '/' + m[1];
+    }
+
+    function openNativeDate(which) {
+      const input = document.getElementById(which === 'start' ? 'nativeStart' : 'nativeEnd');
+      if (input.showPicker) input.showPicker();
+      else input.click();
+    }
+
+    function onNativeDatePicked(which) {
+      const nativeEl = document.getElementById(which === 'start' ? 'nativeStart' : 'nativeEnd');
+      const textEl = document.getElementById(which === 'start' ? 'filterStart' : 'filterEnd');
+      textEl.value = isoToDmy(nativeEl.value);
+      setQuickRangeButtonState('');
+      applyFilters();
+    }
+
+    function onDateTextChange(which) {
+      const textEl = document.getElementById(which === 'start' ? 'filterStart' : 'filterEnd');
+      const nativeEl = document.getElementById(which === 'start' ? 'nativeStart' : 'nativeEnd');
+      const iso = dmyToIso(textEl.value);
+      nativeEl.value = iso;
+      if (textEl.value && !iso) {
+        showToast('Gunakan format tanggal dd/mm/yyyy (contoh: 09/12/2026)', 'error');
+        return;
+      }
+      setQuickRangeButtonState('');
+      applyFilters();
+    }
+
+    function setQuickRangeButtonState(rangeKey) {
+      STATE.quickRange = rangeKey;
+      document.querySelectorAll('.btn-range').forEach(function (btn) {
+        btn.classList.toggle('active', btn.getAttribute('data-range') === rangeKey);
+      });
+    }
+
+    function setQuickRange(rangeKey) {
+      setQuickRangeButtonState(rangeKey);
+      const todayIso = (STATE.raw && STATE.raw.meta && STATE.raw.meta.todayIso) || new Date().toISOString().slice(0, 10);
+      const parts = todayIso.split('-').map(Number);
+      const todayUtc = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
+
+      let startIso = '';
+      let endIso = '';
+
+      if (rangeKey === 'today') {
+        startIso = todayIso;
+        endIso = todayIso;
+      } else if (rangeKey === '7d') {
+        const d7 = new Date(todayUtc.getTime() - 6 * 86400000);
+        startIso = d7.toISOString().slice(0, 10);
+        endIso = todayIso;
+      } else if (rangeKey === 'month') {
+        startIso = parts[0] + '-' + String(parts[1]).padStart(2, '0') + '-01';
+        endIso = todayIso;
+      }
+
+      document.getElementById('nativeStart').value = startIso;
+      document.getElementById('nativeEnd').value = endIso;
+      document.getElementById('filterStart').value = isoToDmy(startIso);
+      document.getElementById('filterEnd').value = isoToDmy(endIso);
+      applyFilters();
+    }
+
+    function resetFilters() {
+      document.getElementById('filterStart').value = '';
+      document.getElementById('filterEnd').value = '';
+      document.getElementById('nativeStart').value = '';
+      document.getElementById('nativeEnd').value = '';
+      document.getElementById('filterShift').value = '';
+      document.getElementById('filterStaff').value = '';
+      document.getElementById('filterFungsi').value = '';
+      document.getElementById('filterSearch').value = '';
+      setQuickRangeButtonState('all');
+      applyFilters();
+    }
+
+    function clearFunctionFilter() {
+      document.getElementById('filterFungsi').value = '';
+      applyFilters();
+    }
+
+    function populateFilterDropdowns() {
+      if (!STATE.raw) return;
+      const staffSel = document.getElementById('filterStaff');
+      const funcSel = document.getElementById('filterFungsi');
+      const prevStaff = staffSel.value;
+      const prevFunc = funcSel.value;
+
+      const staffSet = new Set();
+      const funcSet = new Set();
+
+      (STATE.raw.inspections || []).forEach(function (r) {
+        (r.staffList || []).forEach(function (s) { staffSet.add(s); });
+        if (r.fungsi) funcSet.add(r.fungsi);
+      });
+      (STATE.raw.complains || []).forEach(function (c) {
+        (c.staffList || []).forEach(function (s) { staffSet.add(s); });
+        if (c.fungsi) funcSet.add(c.fungsi);
+      });
+
+      const staffSorted = Array.from(staffSet).sort();
+      const funcSorted = Array.from(funcSet).sort();
+
+      staffSel.innerHTML = '<option value="">Semua Staf</option>' +
+        staffSorted.map(function (s) { return '<option value="' + esc(s) + '">' + esc(s) + '</option>'; }).join('');
+      funcSel.innerHTML = '<option value="">Semua Fungsi</option>' +
+        funcSorted.map(function (f) { return '<option value="' + esc(f) + '">' + esc(f) + '</option>'; }).join('');
+
+      staffSel.value = prevStaff;
+      funcSel.value = prevFunc;
+    }
+
+    function getActiveFilters() {
+      return {
+        startIso: dmyToIso(document.getElementById('filterStart').value),
+        endIso: dmyToIso(document.getElementById('filterEnd').value),
+        shift: document.getElementById('filterShift').value,
+        staff: document.getElementById('filterStaff').value,
+        fungsi: document.getElementById('filterFungsi').value,
+        search: document.getElementById('filterSearch').value.trim().toLowerCase()
+      };
+    }
+
+    function matchCommonFilters(rec, f, searchFields) {
+      if (f.startIso && rec.dateIso && rec.dateIso < f.startIso) return false;
+      if (f.startIso && !rec.dateIso) return false;
+      if (f.endIso && rec.dateIso && rec.dateIso > f.endIso) return false;
+      if (f.endIso && !rec.dateIso) return false;
+      if (f.shift && rec.shift !== f.shift) return false;
+      if (f.staff && !(rec.staffList || []).includes(f.staff)) return false;
+      if (f.fungsi && rec.fungsi !== f.fungsi) return false;
+      if (f.search) {
+        const hay = searchFields.map(function (x) { return String(x || ''); }).join(' ').toLowerCase();
+        if (hay.indexOf(f.search) === -1) return false;
+      }
+      return true;
+    }
+
+    // ========================================================================
+    // TERAPKAN FILTER & RENDER SEMUA KOMPONEN (DEDUPLIKASI 1 ID = 1 DATA)
+    // ========================================================================
+    function applyFilters() {
+      if (!STATE.raw) return;
+      const f = getActiveFilters();
+
+      // Deduplikasi tambahan berbasis Set ID sebagai jaminan 1 ID = 1 Data
+      const seenInsp = new Set();
+      const filteredInspections = [];
+      (STATE.raw.inspections || []).forEach(function (r) {
+        const key = String(r.id || '').trim().toUpperCase();
+        if (!key || seenInsp.has(key)) return;
+        const ok = matchCommonFilters(r, f, [
+          r.id, r.unit, r.lokasi, r.staffDisplay, r.fungsi, r.activity, r.catatan,
+          (r.items || []).map(function (it) { return it.item + ' ' + it.kondisi; }).join(' ')
+        ]);
+        if (ok) {
+          seenInsp.add(key);
+          filteredInspections.push(r);
+        }
+      });
+
+      const seenComp = new Set();
+      const filteredComplains = [];
+      (STATE.raw.complains || []).forEach(function (c) {
+        const key = String(c.id || '').trim().toUpperCase();
+        if (!key || seenComp.has(key)) return;
+        const ok = matchCommonFilters(c, f, [
+          c.id, c.woSebelumnya, c.lokasi, c.lantai, c.temuan, c.tindakan, c.alasanBelumDone, c.staffDisplay, c.fungsi, c.status
+        ]);
+        if (ok) {
+          seenComp.add(key);
+          filteredComplains.push(c);
+        }
+      });
+
+      STATE.filtered.inspections = filteredInspections;
+      STATE.filtered.complains = filteredComplains;
+
+      // Update indikator filter aktif & badge sidebar Complain
+      const allOpenComplains = (STATE.raw.complains || []).filter(function (c) { return !c.isDone; }).length;
+      const badgeEl = document.getElementById('navComplainBadge');
+      badgeEl.textContent = filteredComplains.length;
+      badgeEl.title = allOpenComplains + ' Belum Done dari ' + (STATE.raw.complains || []).length + ' total Complain unik';
+
+      const noteEl = document.getElementById('activeFilterNote');
+      const clearBtn = document.getElementById('btnClearFuncFilter');
+      if (f.fungsi) {
+        noteEl.textContent = 'Filter Fungsi Aktif: ' + f.fungsi;
+        clearBtn.style.display = 'inline-block';
+      } else {
+        noteEl.textContent = '';
+        clearBtn.style.display = 'none';
+      }
+
+      renderOperationalAlerts();
+
+      if (STATE.activeView === 'DASHBOARD') {
+        renderDashboardView();
+      } else {
+        renderTableView();
+      }
+    }
+
+    // ========================================================================
+    // BANNER & NOTIFIKASI "PERHATIAN OPERASIONAL"
+    // ========================================================================
+    function renderOperationalAlerts() {
+      const inspections = STATE.filtered.inspections;
+      const complains = STATE.filtered.complains;
+      const tanks = (STATE.raw && STATE.raw.tankFuel) || [];
+
+      let tidakBaik = 0;
+      let kurangBaik = 0;
+      inspections.forEach(function (r) {
+        tidakBaik += (r.itemSummary && r.itemSummary.tidakBaik) || 0;
+        kurangBaik += (r.itemSummary && r.itemSummary.kurangBaik) || 0;
+      });
+
+      const openComplains = complains.filter(function (c) { return !c.isDone; });
+      const overdue24h = openComplains.filter(function (c) { return c.overdue24h; });
+      const lowTanks = tanks.filter(function (t) { return t.percent !== null && t.percent < (t.thresholdCrit || 40); });
+      const warnTanks = tanks.filter(function (t) { return t.percent !== null && t.percent >= (t.thresholdCrit || 40) && t.percent < (t.thresholdWarn || 60); });
+
+      const alerts = [];
+      if (tidakBaik > 0) {
+        alerts.push({ level: 'crit', text: tidakBaik + ' Item Pemeriksaan TIDAK BAIK', action: function () { openRekapWithSubtab('NOK'); } });
+      }
+      if (kurangBaik > 0) {
+        alerts.push({ level: 'warn', text: kurangBaik + ' Item Pemeriksaan KURANG BAIK', action: function () { openRekapWithSubtab('NOK'); } });
+      }
+      if (overdue24h.length > 0) {
+        alerts.push({ level: 'crit', text: overdue24h.length + ' Complain BELUM DONE > 24 jam', action: function () { openComplainWithFilter('', 'OVERDUE'); } });
+      } else if (openComplains.length > 0) {
+        alerts.push({ level: 'warn', text: openComplains.length + ' Complain BELUM DONE', action: function () { openComplainWithFilter('', 'OPEN'); } });
+      }
+      lowTanks.forEach(function (t) {
+        alerts.push({ level: 'crit', text: t.label + ' RENDAH (' + t.displayValue + ')', action: function () { switchView(t.source === 'HYDRANT' ? 'HYDRANT' : 'UTILITY MALL'); } });
+      });
+      warnTanks.forEach(function (t) {
+        alerts.push({ level: 'warn', text: t.label + ' Perlu Pantauan (' + t.displayValue + ')', action: function () { switchView('UTILITY MALL'); } });
+      });
+
+      document.getElementById('notifBadge').textContent = alerts.length;
+      const notifList = document.getElementById('notifList');
+      if (!alerts.length) {
+        notifList.innerHTML = '<div class="empty-state">Semua indikator operasional dalam kondisi normal.</div>';
+      } else {
+        notifList.innerHTML = alerts.map(function (a, idx) {
+          return '<div class="notif-item ' + (a.level === 'crit' ? 'crit' : '') + '" onclick="triggerAlertAction(' + idx + ')">' +
+            '<strong>' + (a.level === 'crit' ? 'KRITIS' : 'PERHATIAN') + '</strong> — ' + esc(a.text) +
+          '</div>';
+        }).join('');
+      }
+      window._alertActions = alerts.map(function (a) { return a.action; });
+
+      const banner = document.getElementById('alertBanner');
+      if (!alerts.length || STATE.alertDismissed) {
+        banner.classList.add('hidden');
+      } else {
+        banner.classList.remove('hidden');
+        document.getElementById('alertSummaryText').textContent =
+          'Terdeteksi ' + alerts.length + ' kondisi operasional yang memerlukan tindak lanjut segera berdasarkan data live terbaru:';
+        document.getElementById('alertChips').innerHTML = alerts.map(function (a, idx) {
+          return '<span class="alert-chip ' + (a.level === 'warn' ? 'warn' : '') + '" onclick="triggerAlertAction(' + idx + ')">' + esc(a.text) + '</span>';
+        }).join('');
+      }
+    }
+
+    function triggerAlertAction(idx) {
+      document.getElementById('notifDropdown').classList.remove('open');
+      if (window._alertActions && window._alertActions[idx]) window._alertActions[idx]();
+    }
+    function dismissAlertBanner() {
+      STATE.alertDismissed = true;
+      document.getElementById('alertBanner').classList.add('hidden');
+    }
+    function reopenAlertBanner() {
+      STATE.alertDismissed = false;
+      document.getElementById('notifDropdown').classList.remove('open');
+      renderOperationalAlerts();
+    }
+    function toggleNotifDropdown() {
+      document.getElementById('notifDropdown').classList.toggle('open');
+    }
+
+    // ========================================================================
+    // RENDER DASHBOARD UTAMA
+    // ========================================================================
+    function renderDashboardView() {
+      const inspections = STATE.filtered.inspections;
+      const complains = STATE.filtered.complains;
+
+      // 1) Hitung KPI dengan DEDUPLIKASI 1 ID UNIK = 1 DATA
+      const dailyIds = new Set();
+      const pmIds = new Set();
+      const compIds = new Set();
+      const allUniqueIds = new Set();
+      const activeStaffSet = new Set();
+
+      let totalItems = 0;
+      let itemBaik = 0;
+      let itemKurang = 0;
+      let itemTidak = 0;
+      let latestDateIso = '';
+
+      inspections.forEach(function (r) {
+        if (r.dateIso && r.dateIso > latestDateIso) latestDateIso = r.dateIso;
+        if (r.activity === 'DAILY CHECK') {
+          dailyIds.add(r.id);
+          allUniqueIds.add(r.id);
+        } else if (r.activity === 'PM') {
+          pmIds.add(r.id);
+          allUniqueIds.add(r.id);
+        } else if (r.activity === 'COMPLAIN') {
+          allUniqueIds.add(r.id);
+        }
+        (r.staffList || []).forEach(function (s) { activeStaffSet.add(s); });
+        if (r.itemSummary) {
+          totalItems += r.itemSummary.total;
+          itemBaik += r.itemSummary.baik;
+          itemKurang += r.itemSummary.kurangBaik;
+          itemTidak += r.itemSummary.tidakBaik;
+        }
+      });
+
+      let compDone = 0;
+      let compOpen = 0;
+      let compOverdue = 0;
+
+      complains.forEach(function (c) {
+        compIds.add(c.id);
+        allUniqueIds.add(c.id);
+        if (c.dateIso && c.dateIso > latestDateIso) latestDateIso = c.dateIso;
+        (c.staffList || []).forEach(function (s) { activeStaffSet.add(s); });
+        if (c.isDone) compDone++;
+        else {
+          compOpen++;
+          if (c.overdue24h) compOverdue++;
+        }
+      });
+
+      // Delta terbaru (pada tanggal terbaru yang tercatat / hari ini)
+      const latestInspeksiIds = new Set();
+      let latestItemsCount = 0;
+      let latestCompCount = 0;
+      inspections.forEach(function (r) {
+        if (latestDateIso && r.dateIso === latestDateIso) {
+          latestInspeksiIds.add(r.id);
+          latestItemsCount += (r.itemSummary && r.itemSummary.total) || 0;
+        }
+      });
+      complains.forEach(function (c) {
+        if (latestDateIso && c.dateIso === latestDateIso) {
+          latestInspeksiIds.add(c.id);
+          latestCompCount++;
+        }
+      });
+
+      const todayIso = (STATE.raw && STATE.raw.meta && STATE.raw.meta.todayIso) || '';
+      const deltaLabel = latestDateIso === todayIso ? 'hari ini' : (latestDateIso ? isoToDmy(latestDateIso).slice(0, 5) : 'terbaru');
+      const compRate = compIds.size ? Math.round((compDone / compIds.size) * 1000) / 10 : 0;
+
+      // Update Kartu KPI
+      document.getElementById('kpiTotalInspeksi').textContent = allUniqueIds.size.toLocaleString('id-ID');
+      document.getElementById('kpiDailyCount').textContent = dailyIds.size.toLocaleString('id-ID');
+      document.getElementById('kpiPmCount').textContent = pmIds.size.toLocaleString('id-ID');
+      document.getElementById('kpiCompRefCount').textContent = compIds.size.toLocaleString('id-ID');
+      document.getElementById('kpiInspeksiDelta').textContent = '+' + latestInspeksiIds.size + ' ' + deltaLabel;
+
+      document.getElementById('kpiTotalItems').textContent = totalItems.toLocaleString('id-ID');
+      document.getElementById('kpiItemBaik').textContent = itemBaik.toLocaleString('id-ID');
+      document.getElementById('kpiItemNok').textContent = (itemKurang + itemTidak).toLocaleString('id-ID');
+      document.getElementById('kpiItemDelta').textContent = '+' + latestItemsCount + ' ' + deltaLabel;
+
+      document.getElementById('kpiTotalComplain').textContent = compIds.size.toLocaleString('id-ID');
+      document.getElementById('kpiCompDone').textContent = compDone.toLocaleString('id-ID');
+      document.getElementById('kpiCompOpen').textContent = compOpen.toLocaleString('id-ID');
+      document.getElementById('kpiComplainDelta').textContent = '+' + latestCompCount + ' ' + deltaLabel;
+
+      document.getElementById('kpiCompRate').textContent = compRate.toFixed(1) + '%';
+      document.getElementById('kpiStaffActiveBadge').textContent = activeStaffSet.size + ' Staf Aktif';
+      document.getElementById('kpiOverdueBadge').textContent = compOverdue + ' > 24 jam';
+
+      // 2) Render Tank & Fuel Monitoring
+      renderTankFuelCards();
+
+      // 3) Render Grafik Tren Harian (Stacked Column)
+      renderDailyTrendChart(inspections, complains);
+
+      // 4) Render Donut Complain
+      renderComplainDonut(compDone, compOpen, compRate, dailyIds.size, pmIds.size);
+
+      // 5) Render Rekap Fungsi + Bar Chart Aktivitas per Fungsi
+      renderFunctionChartsAndTable(inspections, complains);
+
+      // 6) Render Grafik Kinerja Staf (6-series) + Top Staff Summary
+      renderStaffPerformance(inspections, complains);
+
+      // 7) Render Feed Aktivitas Terbaru & Complain Terbaru
+      renderBottomFeeds(inspections, complains);
+    }
+
+    function renderTankFuelCards() {
+      const list = (STATE.raw && STATE.raw.tankFuel) || [];
+      const container = document.getElementById('tankFuelGrid');
+      if (!list.length) {
+        container.innerHTML = '<div class="empty-state">Belum ada data tangki &amp; BBM.</div>';
+        return;
+      }
+
+      container.innerHTML = list.map(function (t) {
+        let color = 'muted';
+        let widthPct = 0;
+        if (t.percent !== null && t.percent !== undefined) {
+          widthPct = Math.max(4, Math.min(100, t.percent));
+          if (t.percent >= (t.thresholdWarn || 60)) color = 'green';
+          else if (t.percent >= (t.thresholdCrit || 40)) color = 'amber';
+          else color = 'red';
+        }
+        return '<div class="tank-item">' +
+          '<div class="tank-head">' +
+            '<span class="tank-name">' + esc(t.label) + '</span>' +
+            '<span class="tank-val ' + color + '">' + esc(t.displayValue) + '</span>' +
+          '</div>' +
+          '<div class="progress-track"><div class="progress-fill ' + color + '" style="width:' + widthPct + '%;"></div></div>' +
+          '<div class="tank-foot">' +
+            '<span>' + esc(t.unitCode || t.source) + '</span>' +
+            '<span>Upd: ' + esc(t.updatedAt || '-') + '</span>' +
+          '</div>' +
+        '</div>';
+      }).join('');
+    }
+
+    function renderDailyTrendChart(inspections, complains) {
+      const byDate = {};
+      function ensureDay(iso) {
+        if (!byDate[iso]) byDate[iso] = { daily: new Set(), pm: new Set(), complain: new Set() };
+        return byDate[iso];
+      }
+
+      inspections.forEach(function (r) {
+        if (!r.dateIso) return;
+        const d = ensureDay(r.dateIso);
+        if (r.activity === 'DAILY CHECK') d.daily.add(r.id);
+        else if (r.activity === 'PM') d.pm.add(r.id);
+      });
+      complains.forEach(function (c) {
+        if (!c.dateIso) return;
+        ensureDay(c.dateIso).complain.add(c.id);
+      });
+
+      const sortedIso = Object.keys(byDate).sort();
+      document.getElementById('trendSummaryBadge').textContent = sortedIso.length + ' Hari Tercatat';
+
+      const labels = sortedIso.map(isoToDmy);
+      const dailyData = sortedIso.map(function (iso) { return byDate[iso].daily.size; });
+      const pmData = sortedIso.map(function (iso) { return byDate[iso].pm.size; });
+      const compData = sortedIso.map(function (iso) { return byDate[iso].complain.size; });
+
+      destroyChart('dailyTrend');
+      STATE.charts.dailyTrend = new Chart(document.getElementById('chartDailyTrend'), {
+        type: 'bar',
+        data: {
+          labels: labels,
+          datasets: [
+            { label: 'Daily Check', data: dailyData, backgroundColor: '#2563EB', borderRadius: 4, maxBarThickness: 34 },
+            { label: 'Plan PM', data: pmData, backgroundColor: '#10B981', borderRadius: 4, maxBarThickness: 34 },
+            { label: 'Complain', data: compData, backgroundColor: '#F59E0B', borderRadius: 4, maxBarThickness: 34 }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { position: 'top', labels: { usePointStyle: true, boxWidth: 8, font: { size: 11.5, weight: '600' } } },
+            tooltip: { mode: 'index', intersect: false }
+          },
+          scales: {
+            x: { stacked: true, grid: { display: false }, ticks: { font: { size: 11 } } },
+            y: { stacked: true, beginAtZero: true, ticks: { precision: 0, font: { size: 11 } }, grid: { color: '#F1F5F9' } }
+          }
+        }
+      });
+    }
+
+    function renderComplainDonut(done, open, rate, dailyCount, pmCount) {
+      document.getElementById('donutCenterPct').textContent = rate.toFixed(1) + '%';
+      document.getElementById('donutDoneVal').textContent = done;
+      document.getElementById('donutOpenVal').textContent = open;
+      document.getElementById('donutDailyVal').textContent = dailyCount;
+      document.getElementById('donutPmVal').textContent = pmCount;
+
+      destroyChart('complainDonut');
+      STATE.charts.complainDonut = new Chart(document.getElementById('chartComplainDonut'), {
+        type: 'doughnut',
+        data: {
+          labels: ['Selesai (DONE)', 'Belum Done'],
+          datasets: [{
+            data: (done + open) > 0 ? [done, open] : [0, 1],
+            backgroundColor: (done + open) > 0 ? ['#10B981', '#EF4444'] : ['#E2E8F0', '#E2E8F0'],
+            borderWidth: 0,
+            hoverOffset: 5
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          cutout: '72%',
+          plugins: { legend: { display: false } }
+        }
+      });
+    }
+
+    function renderFunctionChartsAndTable(inspections, complains) {
+      const map = {};
+      function ensureFn(fn) {
+        const key = fn || 'LAINNYA';
+        if (!map[key]) {
+          map[key] = { fungsi: key, daily: new Set(), pm: new Set(), compAll: new Set(), compOpen: new Set(), compDone: new Set(), allIds: new Set() };
+        }
+        return map[key];
+      }
+
+      inspections.forEach(function (r) {
+        const o = ensureFn(r.fungsi);
+        if (r.activity === 'DAILY CHECK') { o.daily.add(r.id); o.allIds.add(r.id); }
+        else if (r.activity === 'PM') { o.pm.add(r.id); o.allIds.add(r.id); }
+      });
+
+      complains.forEach(function (c) {
+        const o = ensureFn(c.fungsi);
+        o.compAll.add(c.id);
+        o.allIds.add(c.id);
+        if (c.isDone) o.compDone.add(c.id);
+        else o.compOpen.add(c.id);
+      });
+
+      const rows = Object.values(map).sort(function (a, b) { return b.allIds.size - a.allIds.size; });
+
+      // 1) Bar Chart Aktivitas Per Fungsi (klik batang untuk filter!)
+      const activeFn = document.getElementById('filterFungsi').value;
+      const labels = rows.map(function (r) { return r.fungsi; });
+      const totals = rows.map(function (r) { return r.allIds.size; });
+      const bgColors = rows.map(function (r) {
+        return (!activeFn || activeFn === r.fungsi) ? '#2563EB' : '#CBD5E1';
+      });
+
+      destroyChart('byFunction');
+      STATE.charts.byFunction = new Chart(document.getElementById('chartByFunction'), {
+        type: 'bar',
+        data: {
+          labels: labels,
+          datasets: [{
+            label: 'Total Aktivitas (ID Unik)',
+            data: totals,
+            backgroundColor: bgColors,
+            borderRadius: 6,
+            maxBarThickness: 28
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          onClick: function (evt, els) {
+            if (!els || !els.length) return;
+            const clickedFn = labels[els[0].index];
+            const sel = document.getElementById('filterFungsi');
+            sel.value = (sel.value === clickedFn) ? '' : clickedFn;
+            applyFilters();
+          },
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                afterLabel: function () { return 'Klik batang untuk memfilter fungsi ini'; }
+              }
+            }
+          },
+          scales: {
+            x: { grid: { display: false }, ticks: { font: { size: 10.5 } } },
+            y: { beginAtZero: true, ticks: { precision: 0, font: { size: 11 } }, grid: { color: '#F1F5F9' } }
+          }
+        }
+      });
+
+      // 2) Tabel Interaktif Rekap Aktivitas & Complain per Fungsi
+      const tbody = document.getElementById('funcRecapBody');
+      if (!rows.length) {
+        tbody.innerHTML = '<tr><td colspan="6" class="empty-state">Tidak ada data pada filter aktif.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = rows.map(function (r) {
+        const fnEsc = esc(r.fungsi);
+        const fnArg = r.fungsi.replace(/'/g, "\\'");
+        const compBtn = r.compAll.size > 0
+          ? '<span class="click-count" onclick="openComplainWithFilter(\'' + fnArg + '\', \'ALL\')" title="Buka daftar complain ' + fnEsc + '">' + r.compAll.size + '</span>'
+          : '<span style="color:#94A3B8;">0</span>';
+        const openBtn = r.compOpen.size > 0
+          ? '<span class="click-count danger" onclick="openComplainWithFilter(\'' + fnArg + '\', \'OPEN\')" title="Buka complain belum done ' + fnEsc + '">' + r.compOpen.size + '</span>'
+          : '<span style="color:#94A3B8;">0</span>';
+
+        return '<tr>' +
+          '<td><strong>' + fnEsc + '</strong></td>' +
+          '<td class="num-cell">' + r.daily.size + '</td>' +
+          '<td class="num-cell">' + r.pm.size + '</td>' +
+          '<td class="num-cell">' + compBtn + '</td>' +
+          '<td class="num-cell">' + openBtn + '</td>' +
+          '<td class="num-cell" style="color:#059669;">' + r.compDone.size + '</td>' +
+        '</tr>';
+      }).join('');
+    }
+
+    function renderStaffPerformance(inspections, complains) {
+      // Setiap staf dihitung 1x per ID Unik (tidak ganda bila muncul berkali-kali pada ID sama)
+      const map = {};
+      function ensureStaff(name) {
+        if (!map[name]) {
+          map[name] = {
+            name: name,
+            daily: new Set(),
+            pm: new Set(),
+            compNew: new Set(),
+            compDone: new Set(),
+            compOpen: new Set(),
+            handover: new Set(),
+            allIds: new Set()
+          };
+        }
+        return map[name];
+      }
+
+      inspections.forEach(function (r) {
+        (r.staffList || []).forEach(function (st) {
+          const o = ensureStaff(st);
+          if (r.activity === 'DAILY CHECK') { o.daily.add(r.id); o.allIds.add(r.id); }
+          else if (r.activity === 'PM') { o.pm.add(r.id); o.allIds.add(r.id); }
+        });
+      });
+
+      complains.forEach(function (c) {
+        (c.staffList || []).forEach(function (st) {
+          const o = ensureStaff(st);
+          o.compNew.add(c.id);
+          o.allIds.add(c.id);
+          if (c.isDone) o.compDone.add(c.id);
+          else o.compOpen.add(c.id);
+          if (c.isHandover) o.handover.add(c.id);
+        });
+      });
+
+      const list = Object.values(map).sort(function (a, b) { return b.allIds.size - a.allIds.size; });
+      const topChartList = list.slice(0, 12);
+      const labels = topChartList.map(function (s) { return s.name; });
+
+      destroyChart('staffPerf');
+      STATE.charts.staffPerf = new Chart(document.getElementById('chartStaffPerformance'), {
+        type: 'bar',
+        data: {
+          labels: labels,
+          datasets: [
+            { label: 'Daily Check', data: topChartList.map(function (s) { return s.daily.size; }), backgroundColor: '#2563EB', borderRadius: 3 },
+            { label: 'Plan PM', data: topChartList.map(function (s) { return s.pm.size; }), backgroundColor: '#10B981', borderRadius: 3 },
+            { label: 'Complain Baru', data: topChartList.map(function (s) { return s.compNew.size; }), backgroundColor: '#F59E0B', borderRadius: 3 },
+            { label: 'Selesai DONE', data: topChartList.map(function (s) { return s.compDone.size; }), backgroundColor: '#059669', borderRadius: 3 },
+            { label: 'Belum Done', data: topChartList.map(function (s) { return s.compOpen.size; }), backgroundColor: '#EF4444', borderRadius: 3 },
+            { label: 'Lanjutan Shift', data: topChartList.map(function (s) { return s.handover.size; }), backgroundColor: '#8B5CF6', borderRadius: 3 }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          onClick: function (evt, els) {
+            if (!els || !els.length) return;
+            openStaffDetailModal(labels[els[0].index]);
+          },
+          plugins: {
+            legend: { position: 'top', labels: { usePointStyle: true, boxWidth: 7, font: { size: 10.5, weight: '600' } } }
+          },
+          scales: {
+            x: { grid: { display: false }, ticks: { font: { size: 10 }, maxRotation: 35 } },
+            y: { beginAtZero: true, ticks: { precision: 0, font: { size: 11 } }, grid: { color: '#F1F5F9' } }
+          }
+        }
+      });
+
+      // Kartu Ringkasan Kinerja Staf (Top 8 dengan progress bar)
+      const topEl = document.getElementById('topStaffList');
+      if (!list.length) {
+        topEl.innerHTML = '<div class="empty-state">Belum ada data staf pada filter aktif.</div>';
+        return;
+      }
+      const maxTotal = Math.max(1, list[0].allIds.size);
+      topEl.innerHTML = list.slice(0, 8).map(function (s) {
+        const pct = Math.round((s.allIds.size / maxTotal) * 100);
+        const safeName = s.name.replace(/'/g, "\\'");
+        return '<div class="staff-bar-row" onclick="openStaffDetailModal(\'' + safeName + '\')">' +
+          '<div class="staff-bar-head">' +
+            '<span>' + esc(s.name) + '</span>' +
+            '<span style="color:#2563EB;">' + s.allIds.size + ' aktivitas</span>' +
+          '</div>' +
+          '<div class="progress-track" style="height:7px;">' +
+            '<div class="progress-fill" style="width:' + pct + '%;background:linear-gradient(90deg,#2563EB,#6366F1);"></div>' +
+          '</div>' +
+          '<div class="feed-meta">' +
+            '<span>DC: ' + s.daily.size + ' • PM: ' + s.pm.size + ' • Complain: ' + s.compNew.size + '</span>' +
+            '<span>Done: ' + s.compDone.size + (s.compOpen.size ? ' • Open: ' + s.compOpen.size : '') + '</span>' +
+          '</div>' +
+        '</div>';
+      }).join('');
+    }
+
+    function renderBottomFeeds(inspections, complains) {
+      // 1) Aktivitas Staf Terbaru
+      const actEl = document.getElementById('latestActivitiesList');
+      const topInsp = inspections.slice(0, 6);
+      if (!topInsp.length) {
+        actEl.innerHTML = '<div class="empty-state">Tidak ada aktivitas pada filter ini.</div>';
+      } else {
+        actEl.innerHTML = topInsp.map(function (r) {
+          const safeId = r.id.replace(/'/g, "\\'");
+          return '<div class="feed-item" onclick="openInspectionDetailModal(\'' + safeId + '\')">' +
+            '<div class="feed-top">' +
+              '<span class="feed-id">' + esc(r.id) + '</span>' +
+              '<span class="badge badge-blue">' + esc(r.fungsi) + '</span>' +
+            '</div>' +
+            '<div class="feed-title">' + esc(r.staffDisplay || '-') + ' — ' + esc(r.activity) + '</div>' +
+            '<div class="feed-meta">' +
+              '<span>' + esc(r.unit || r.lokasi || '-') + '</span>' +
+              '<span>' + esc(r.dateDisplay || '-') + (r.time ? ' ' + esc(r.time.slice(0, 5)) : '') + '</span>' +
+            '</div>' +
+          '</div>';
+        }).join('');
+      }
+
+      // 2) Complain Terbaru
+      const compEl = document.getElementById('latestComplainsList');
+      const topComp = complains.slice(0, 6);
+      if (!topComp.length) {
+        compEl.innerHTML = '<div class="empty-state">Tidak ada complain pada filter ini.</div>';
+      } else {
+        compEl.innerHTML = topComp.map(function (c) {
+          const safeId = c.id.replace(/'/g, "\\'");
+          const stBadge = c.isDone
+            ? '<span class="badge badge-green">' + esc(c.status) + '</span>'
+            : '<span class="badge badge-red">BELUM DONE</span>';
+          return '<div class="feed-item" onclick="openComplainModal(\'' + safeId + '\')">' +
+            '<div class="feed-top">' +
+              '<span class="feed-id">' + esc(c.id) + '</span>' +
+              stBadge +
+            '</div>' +
+            '<div class="feed-title">' + esc(c.temuan || '-') + '</div>' +
+            '<div class="feed-meta">' +
+              '<span>' + esc(c.tindakan || c.alasanBelumDone || c.lokasi || '-') + '</span>' +
+              '<span>' + esc(c.dateDisplay || '-') + '</span>' +
+            '</div>' +
+          '</div>';
+        }).join('');
+      }
+    }
+
+    function destroyChart(key) {
+      if (STATE.charts[key]) {
+        STATE.charts[key].destroy();
+        STATE.charts[key] = null;
+      }
+    }
+
+    // ========================================================================
+    // NAVIGASI SIDEBAR & HALAMAN TABEL REAL-TIME
+    // ========================================================================
+    function toggleSidebar(open) {
+      document.getElementById('sidebar').classList.toggle('open', open);
+      document.getElementById('sidebarBackdrop').classList.toggle('open', open);
+    }
+
+    function switchView(viewName, subTab) {
+      STATE.activeView = viewName;
+      STATE.activeSubTab = subTab || 'ALL';
+      toggleSidebar(false);
+
+      document.querySelectorAll('.nav-item').forEach(function (el) {
+        el.classList.toggle('active', el.getAttribute('data-view') === viewName);
+      });
+
+      const isDash = viewName === 'DASHBOARD';
+      document.getElementById('viewDashboard').style.display = isDash ? 'flex' : 'none';
+      document.getElementById('viewTablePage').style.display = isDash ? 'none' : 'block';
+
+      if (isDash) {
+        document.getElementById('headerTitle').textContent = 'OPERATIONAL ENGINEERING MONITORING';
+        document.getElementById('headerSubtitle').textContent = 'Ringkasan Inspeksi, Level Tangki & BBM, Tren Harian, dan Tindak Lanjut Complain';
+        renderDashboardView();
+      } else {
+        document.getElementById('headerTitle').textContent = viewName + ' — LIVE MONITORING';
+        document.getElementById('headerSubtitle').textContent = 'Data real-time terdeduplikasi (1 ID Unik = 1 Data) langsung dari Google Sheets DAILY CHECK LIST';
+        renderTableView();
+      }
+    }
+
+    function openComplainWithFilter(fungsi, subTab) {
+      document.getElementById('filterFungsi').value = fungsi || '';
+      applyFilters();
+      switchView('COMPLAIN', subTab || 'ALL');
+    }
+
+    function openRekapWithSubtab(subTab) {
+      switchView('REKAP SEMUA', subTab || 'ALL');
+    }
+
+    function setTableSubTab(tabKey) {
+      STATE.activeSubTab = tabKey;
+      renderTableView();
+    }
+
+    function renderTableView() {
+      const view = STATE.activeView;
+      const head = document.getElementById('dynamicTableHead');
+      const body = document.getElementById('dynamicTableBody');
+      const subBar = document.getElementById('tableSubTabs');
+      const title = document.getElementById('tablePageTitle');
+      const subtitle = document.getElementById('tablePageSubtitle');
+      const f = getActiveFilters();
+
+      function renderSubTabs(tabs) {
+        subBar.innerHTML = tabs.map(function (t) {
+          return '<button class="subtab-btn ' + (STATE.activeSubTab === t.key ? 'active' : '') + '" onclick="setTableSubTab(\'' + t.key + '\')">' +
+            esc(t.label) + ' (' + t.count + ')</button>';
+        }).join('');
+      }
+
+      // 1) HALAMAN COMPLAIN (dengan aksi Update Status -> Google Sheets)
+      if (view === 'COMPLAIN') {
+        const all = STATE.filtered.complains;
+        const openList = all.filter(function (c) { return !c.isDone; });
+        const overdueList = openList.filter(function (c) { return c.overdue24h; });
+        const doneList = all.filter(function (c) { return c.isDone; });
+
+        renderSubTabs([
+          { key: 'ALL', label: 'Semua Complain', count: all.length },
+          { key: 'OPEN', label: 'Belum Done', count: openList.length },
+          { key: 'OVERDUE', label: '> 24 Jam', count: overdueList.length },
+          { key: 'DONE', label: 'Done / Selesai', count: doneList.length }
+        ]);
+
+        const rows = STATE.activeSubTab === 'OPEN' ? openList
+          : STATE.activeSubTab === 'OVERDUE' ? overdueList
+          : STATE.activeSubTab === 'DONE' ? doneList : all;
+
+        title.textContent = 'MANAJEMEN COMPLAIN & TEMUAN (1 ID UNIK)';
+        subtitle.textContent = 'Menampilkan ' + rows.length + ' tiket complain unik — pembaruan status otomatis tersimpan ke sheet COMPLAIN_TEMUAN.';
+
+        head.innerHTML = '<tr>' +
+          '<th>Tanggal</th><th>ID Complain</th><th>Fungsi</th><th>Shift &amp; Staf</th>' +
+          '<th>Lokasi / Tenant</th><th>Temuan / Complain</th><th>Status</th><th>Tindakan / Alasan</th><th>Aksi</th>' +
+        '</tr>';
+
+        if (!rows.length) {
+          body.innerHTML = '<tr><td colspan="9" class="empty-state">Tidak ada tiket complain yang sesuai filter.</td></tr>';
+          return;
+        }
+
+        body.innerHTML = rows.map(function (c) {
+          const safeId = c.id.replace(/'/g, "\\'");
+          const badge = c.isDone
+            ? '<span class="badge badge-green">' + esc(c.status) + '</span>'
+            : (c.overdue24h
+              ? '<span class="badge badge-red">BELUM DONE (' + Math.floor(c.ageHours) + 'j)</span>'
+              : '<span class="badge badge-amber">BELUM DONE</span>');
+          const woTag = c.isHandover ? '<div style="font-size:10.5px;color:#6366F1;margin-top:2px;">Lanjutan: ' + esc(c.woSebelumnya) + '</div>' : '';
+          return '<tr>' +
+            '<td style="white-space:nowrap;">' + esc(c.dateDisplay || '-') + '<div style="font-size:10.5px;color:#64748B;">' + esc(c.jamMulai || '') + '</div></td>' +
+            '<td><strong style="font-family:JetBrains Mono,monospace;">' + esc(c.id) + '</strong>' + woTag + '</td>' +
+            '<td><span class="badge badge-blue">' + esc(c.fungsi) + '</span></td>' +
+            '<td><div>' + esc(c.staffDisplay || '-') + '</div><div style="font-size:10.5px;color:#64748B;">' + esc(c.shift || '-') + '</div></td>' +
+            '<td>' + esc(c.lokasi || '-') + (c.lantai ? '<div style="font-size:10.5px;color:#64748B;">' + esc(c.lantai) + '</div>' : '') + '</td>' +
+            '<td style="max-width:240px;">' + esc(c.temuan || '-') + '</td>' +
+            '<td>' + badge + '</td>' +
+            '<td style="max-width:220px;">' + esc(c.isDone ? (c.tindakan || '-') : (c.alasanBelumDone || c.tindakan || '-')) + '</td>' +
+            '<td><button class="btn-primary" onclick="openComplainModal(\'' + safeId + '\')">Update</button></td>' +
+          '</tr>';
+        }).join('');
+        return;
+      }
+
+      // 2) HALAMAN REKAP (SEMUA, AC, ELECTRICAL, PLUMBING & STP, GENSET)
+      const rekapFungsiMap = {
+        'REKAP SEMUA': null,
+        'REKAP AC': 'AC',
+        'REKAP ELECTRICAL': 'ELECTRICAL',
+        'REKAP PLUMBING & STP': 'PLUMBING & STP',
+        'REKAP GENSET': 'GENSET'
+      };
+      if (rekapFungsiMap.hasOwnProperty(view)) {
+        const fixedFn = rekapFungsiMap[view];
+        let base = STATE.filtered.inspections;
+        if (fixedFn) base = base.filter(function (r) { return r.fungsi === fixedFn; });
+
+        const dcList = base.filter(function (r) { return r.activity === 'DAILY CHECK'; });
+        const pmList = base.filter(function (r) { return r.activity === 'PM'; });
+        const nokList = base.filter(function (r) { return r.itemSummary && (r.itemSummary.kurangBaik + r.itemSummary.tidakBaik) > 0; });
+
+        renderSubTabs([
+          { key: 'ALL', label: 'Semua', count: base.length },
+          { key: 'DC', label: 'Daily Check', count: dcList.length },
+          { key: 'PM', label: 'Plan PM', count: pmList.length },
+          { key: 'NOK', label: 'Ada Temuan NOK', count: nokList.length }
+        ]);
+
+        const rows = STATE.activeSubTab === 'DC' ? dcList
+          : STATE.activeSubTab === 'PM' ? pmList
+          : STATE.activeSubTab === 'NOK' ? nokList : base;
+
+        title.textContent = view + ' (DEDUPLIKASI 1 ID UNIK)';
+        subtitle.textContent = 'Menampilkan ' + rows.length + ' ID unik — klik baris mana saja untuk melihat seluruh item pemeriksaan & kondisinya.';
+
+        const isGenset = view === 'REKAP GENSET';
+        head.innerHTML = '<tr>' +
+          '<th>Tanggal</th><th>ID</th><th>Jam</th><th>Shift</th><th>Aktivitas</th><th>Fungsi</th>' +
+          '<th>Staf</th><th>Unit / Lokasi</th><th>Hasil Item</th>' +
+          (isGenset ? '<th>BBM Harian</th><th>BBM Bulanan</th>' : '') +
+          '<th>Detail</th>' +
+        '</tr>';
+
+        if (!rows.length) {
+          body.innerHTML = '<tr><td colspan="' + (isGenset ? 12 : 10) + '" class="empty-state">Tidak ada data inspeksi yang sesuai filter.</td></tr>';
+          return;
+        }
+
+        body.innerHTML = rows.map(function (r) {
+          const safeId = r.id.replace(/'/g, "\\'");
+          const sum = r.itemSummary || { total: 0, baik: 0, kurangBaik: 0, tidakBaik: 0 };
+          const nok = sum.kurangBaik + sum.tidakBaik;
+          const itemBadge = sum.total === 0
+            ? '<span class="badge badge-slate">Ringkasan</span>'
+            : (nok > 0
+              ? '<span class="badge badge-red">' + nok + ' NOK / ' + sum.total + ' Item</span>'
+              : '<span class="badge badge-green">' + sum.total + ' Item BAIK</span>');
+
+          return '<tr class="clickable" onclick="openInspectionDetailModal(\'' + safeId + '\')">' +
+            '<td style="white-space:nowrap;">' + esc(r.dateDisplay || '-') + '</td>' +
+            '<td><strong style="font-family:JetBrains Mono,monospace;">' + esc(r.id) + '</strong></td>' +
+            '<td style="font-family:JetBrains Mono,monospace;">' + esc(r.time || '-') + '</td>' +
+            '<td>' + esc(r.shift || '-') + '</td>' +
+            '<td><span class="badge ' + (r.activity === 'PM' ? 'badge-indigo' : r.activity === 'COMPLAIN' ? 'badge-amber' : 'badge-blue') + '">' + esc(r.activity) + '</span></td>' +
+            '<td>' + esc(r.fungsi) + '</td>' +
+            '<td>' + esc(r.staffDisplay || '-') + '</td>' +
+            '<td>' + esc(r.unit || '-') + (r.lokasi ? '<div style="font-size:10.5px;color:#64748B;">' + esc(r.lokasi) + '</div>' : '') + '</td>' +
+            '<td>' + itemBadge + '</td>' +
+            (isGenset ? '<td>' + esc(r.fuelDaily || '-') + '</td><td>' + esc(r.fuelMonthly || '-') + '</td>' : '') +
+            '<td><button class="btn-outline" onclick="event.stopPropagation();openInspectionDetailModal(\'' + safeId + '\')">Item</button></td>' +
+          '</tr>';
+        }).join('');
+        return;
+      }
+
+      // 3) HALAMAN UTILITAS & PANEL KHUSUS (GAS, HYDRANT, UTILITY MALL, UTILITY CHILLER, PUTR)
+      subBar.innerHTML = '';
+      const spec = (STATE.raw && STATE.raw.specialized) || {};
+      const specConfig = {
+        'GAS': {
+          rows: spec.gas || [],
+          cols: [
+            ['Tanggal', 'dateDisplay'], ['ID', 'id'], ['Operator', 'staffDisplay'], ['Shift', 'shift'],
+            ['Unit', 'unit'], ['Suhu Vapor', 'suhuVapor'], ['Tekanan Supply', 'tekananSupply'],
+            ['Vol. Tangki Gas 1', 'volumeGas1'], ['Vol. Tangki Gas 2', 'volumeGas2']
+          ]
+        },
+        'HYDRANT': {
+          rows: spec.hydrant || [],
+          cols: [
+            ['Tanggal', 'dateDisplay'], ['ID', 'id'], ['Operator', 'staffDisplay'], ['Shift', 'shift'],
+            ['Unit', 'unit'], ['Tekanan', 'tekanan'], ['Kondisi Aki Diesel', 'kondisiAki'], ['Level Solar', 'levelSolar']
+          ]
+        },
+        'UTILITY MALL': {
+          rows: spec.utilityMall || [],
+          cols: [
+            ['Tanggal', 'dateDisplay'], ['ID', 'id'], ['Operator', 'staffDisplay'], ['Shift', 'shift'],
+            ['Meteran PDAM', 'pdam'], ['PLN (BP)', 'plnBp'], ['PLN (LBP)', 'plnLbp'],
+            ['PLN (Total)', 'plnTotal'], ['PLN (KVAR)', 'plnKvar'], ['GWT', 'gwt'], ['Tangki Recycle', 'recycle']
+          ]
+        },
+        'UTILITY CHILLER': {
+          rows: spec.utilityChiller || [],
+          cols: [
+            ['Tanggal', 'dateDisplay'], ['ID', 'id'], ['Operator', 'staffDisplay'], ['Shift', 'shift'],
+            ['Lokasi', 'lokasi'], ['KWH PLTS', 'kwhPlts'], ['KWH Cooling Tower', 'kwhCoolingTower'], ['KWH Chiller', 'kwhChiller']
+          ]
+        },
+        'PUTR': {
+          rows: spec.putr || [],
+          cols: [
+            ['Tanggal', 'dateDisplay'], ['ID', 'id'], ['Operator', 'staffDisplay'], ['Shift', 'shift'],
+            ['Unit', 'unit'], ['Jam (HH:mm:ss)', 'time'], ['R (A)', 'rAmp'], ['S (A)', 'sAmp'],
+            ['T (A)', 'tAmp'], ['CF (R)', 'cfR'], ['CF (S)', 'cfS'], ['CF (T)', 'cfT']
+          ]
+        }
+      };
+
+      const cfg = specConfig[view];
+      if (!cfg) return;
+
+      const filteredSpec = cfg.rows.filter(function (r) {
+        const noFuncFilter = Object.assign({}, f, { fungsi: '' });
+        return matchCommonFilters(r, noFuncFilter, Object.values(r));
+      });
+
+      title.textContent = 'MONITORING ' + view + ' (1 ID UNIK)';
+      subtitle.textContent = 'Menampilkan ' + filteredSpec.length + ' data unik langsung dari sheet ' + view + ' dengan normalisasi jam & tanggal otomatis.';
+
+      head.innerHTML = '<tr>' + cfg.cols.map(function (c) { return '<th>' + esc(c[0]) + '</th>'; }).join('') + '</tr>';
+      if (!filteredSpec.length) {
+        body.innerHTML = '<tr><td colspan="' + cfg.cols.length + '" class="empty-state">Tidak ada data pada filter aktif.</td></tr>';
+        return;
+      }
+
+      body.innerHTML = filteredSpec.map(function (r) {
+        return '<tr>' + cfg.cols.map(function (c) {
+          const val = r[c[1]] || '-';
+          if (c[1] === 'id') return '<td><strong style="font-family:JetBrains Mono,monospace;">' + esc(val) + '</strong></td>';
+          if (c[1] === 'time') return '<td style="font-family:JetBrains Mono,monospace;">' + esc(val) + '</td>';
+          if (c[1] === 'levelSolar' || c[1] === 'gwt' || c[1] === 'recycle') {
+            return '<td><span class="badge badge-blue">' + esc(val) + '</span></td>';
+          }
+          return '<td>' + esc(val) + '</td>';
+        }).join('') + '</tr>';
+      }).join('');
+    }
+
+    // ========================================================================
+    // MODALS: UPDATE COMPLAIN, DETAIL INSPEKSI, & DETAIL STAF
+    // ========================================================================
+    function openComplainModal(complainId) {
+      const target = (STATE.raw && STATE.raw.complains || []).find(function (c) { return c.id === complainId; });
+      if (!target) return;
+
+      document.getElementById('editCompId').value = target.id;
+      document.getElementById('compModalTitle').textContent = 'Tindak Lanjut Complain — ' + target.id;
+      document.getElementById('compModalInfo').innerHTML =
+        '<div><strong>' + esc(target.fungsi) + '</strong> • ' + esc(target.dateDisplay || '-') + ' (' + esc(target.shift || '-') + ') • Staf: <strong>' + esc(target.staffDisplay || '-') + '</strong></div>' +
+        '<div style="margin-top:4px;"><strong>Lokasi:</strong> ' + esc(target.lokasi || '-') + (target.lantai ? ' / ' + esc(target.lantai) : '') + '</div>' +
+        '<div style="margin-top:4px;"><strong>Temuan:</strong> ' + esc(target.temuan || '-') + '</div>';
+
+      document.getElementById('editCompStatus').value = target.status === 'SELESAI' ? 'SELESAI' : (target.isDone ? 'DONE' : 'BELUM DONE');
+      document.getElementById('editCompJamSelesai').value = target.jamSelesai || '';
+      document.getElementById('editCompTindakan').value = target.tindakan || '';
+      document.getElementById('editCompAlasan').value = target.alasanBelumDone || '';
+      document.getElementById('editCompSerahShift').value = target.serahTerimaShift || '';
+      document.getElementById('editCompCatatanSerah').value = target.catatanSerahTerima || '';
+
+      document.getElementById('complainModal').classList.add('open');
+    }
+
+    function saveComplainUpdate() {
+      const btn = document.getElementById('btnSaveComplain');
+      const id = document.getElementById('editCompId').value;
+      const target = (STATE.raw && STATE.raw.complains || []).find(function (c) { return c.id === id; }) || {};
+      const payload = {
+        id: id,
+        status: document.getElementById('editCompStatus').value,
+        jamSelesai: document.getElementById('editCompJamSelesai').value.trim(),
+        tindakan: document.getElementById('editCompTindakan').value.trim(),
+        alasanBelumDone: document.getElementById('editCompAlasan').value.trim(),
+        serahTerimaShift: document.getElementById('editCompSerahShift').value,
+        catatanSerahTerima: document.getElementById('editCompCatatanSerah').value.trim(),
+        shift: target.shift || '',
+        staffDisplay: target.staffDisplay || '',
+        fungsi: target.fungsi || '',
+        lokasi: target.lokasi || '',
+        lantai: target.lantai || '',
+        temuan: target.temuan || ''
+      };
+
+      btn.disabled = true;
+      btn.textContent = 'Menyimpan...';
+      setLoading(true);
+
+      if (STATE.runtimeMode === 'gas') {
+        google.script.run
+          .withSuccessHandler(function (res) {
+            btn.disabled = false;
+            btn.textContent = 'Simpan ke Spreadsheet';
+            setLoading(false);
+            closeModal('complainModal');
+            if (res && res.data) {
+              applyIncomingData(res.data, false, false);
+            } else {
+              fetchLiveData(true);
+            }
+            showToast(res && res.message ? res.message : 'Status complain berhasil disimpan.', 'success');
+          })
+          .withFailureHandler(function (err) {
+            btn.disabled = false;
+            btn.textContent = 'Simpan ke Spreadsheet';
+            setLoading(false);
+            showToast('Gagal menyimpan: ' + (err && err.message ? err.message : err), 'error');
+          })
+          .updateComplainStatus(payload);
+        return;
+      }
+
+      if (STATE.runtimeMode === 'direct' && window.NipahDirectClient) {
+        window.NipahDirectClient.postAppsScriptDirect('updateComplain', payload)
+          .then(function (body) {
+            btn.disabled = false;
+            btn.textContent = 'Simpan ke Spreadsheet';
+            setLoading(false);
+            if (!body || !body.ok) {
+              showToast((body && body.error) || 'Gagal menyimpan ke spreadsheet.', 'error');
+              if (body && body.needsSetup) {
+                closeModal('complainModal');
+                openConnectionModal();
+              }
+              return;
+            }
+            closeModal('complainModal');
+            showToast(body.message || 'Status complain berhasil disimpan langsung ke Google Sheets.', 'success');
+            fetchLiveData(true);
+          })
+          .catch(function (err) {
+            btn.disabled = false;
+            btn.textContent = 'Simpan ke Spreadsheet';
+            setLoading(false);
+            showToast('Gagal menyimpan: ' + (err && err.message ? err.message : err), 'error');
+          });
+        return;
+      }
+
+      fetch('/api/complain/update', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      })
+        .then(function (r) { return r.json().then(function (j) { return { status: r.status, body: j }; }); })
+        .then(function (res) {
+          btn.disabled = false;
+          btn.textContent = 'Simpan ke Spreadsheet';
+          setLoading(false);
+          if (!res.body || !res.body.ok) {
+            showToast((res.body && res.body.error) || 'Gagal menyimpan ke spreadsheet.', 'error');
+            if (res.status === 428 || (res.body && res.body.needsSetup)) {
+              closeModal('complainModal');
+              openConnectionModal();
+            }
+            return;
+          }
+          closeModal('complainModal');
+          if (res.body.data) {
+            applyIncomingData(res.body.data, false, false);
+          } else {
+            fetchLiveData(true);
+          }
+          showToast(res.body.message || 'Status complain berhasil disimpan langsung ke Google Sheets.', 'success');
+        })
+        .catch(function (err) {
+          btn.disabled = false;
+          btn.textContent = 'Simpan ke Spreadsheet';
+          setLoading(false);
+          showToast('Gagal menyimpan: ' + (err && err.message ? err.message : err), 'error');
+        });
+    }
+
+    function openInspectionDetailModal(inspId) {
+      const r = (STATE.raw && STATE.raw.inspections || []).find(function (x) { return x.id === inspId; });
+      if (!r) return;
+
+      document.getElementById('detailModalTitle').textContent = 'Detail Inspeksi — ' + r.id;
+      const itemsHtml = (r.items && r.items.length)
+        ? '<div class="table-wrap"><table><thead><tr><th>ID Detail</th><th>Item Pemeriksaan</th><th>Kondisi</th><th>Catatan</th></tr></thead><tbody>' +
+          r.items.map(function (it) {
+            const cls = it.kondisi === 'TIDAK BAIK' ? 'badge-red'
+              : it.kondisi === 'KURANG BAIK' ? 'badge-amber'
+              : it.kondisi === 'BAIK' ? 'badge-green' : 'badge-slate';
+            return '<tr><td style="font-family:JetBrains Mono,monospace;font-size:11px;color:#64748B;">' + esc(it.detailId || '-') + '</td><td>' + esc(it.item) + '</td><td><span class="badge ' + cls + '">' + esc(it.kondisi) + '</span></td><td>' + esc(it.catatan || '-') + '</td></tr>';
+          }).join('') + '</tbody></table></div>'
+        : '<div class="empty-state">Tidak ada rincian item di sheet <strong>inspeksi detail</strong> untuk ID ini.</div>';
+
+      document.getElementById('detailModalBody').innerHTML =
+        '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;padding:12px;font-size:12px;">' +
+          '<div><strong>Tanggal / Jam:</strong> ' + esc(r.dateDisplay || '-') + ' ' + esc(r.time || '') + '</div>' +
+          '<div><strong>Shift:</strong> ' + esc(r.shift || '-') + '</div>' +
+          '<div><strong>Aktivitas:</strong> ' + esc(r.activity) + ' (' + esc(r.fungsi) + ')</div>' +
+          '<div><strong>Staf:</strong> ' + esc(r.staffDisplay || '-') + '</div>' +
+          '<div><strong>Unit:</strong> ' + esc(r.unit || '-') + '</div>' +
+          '<div><strong>Lokasi:</strong> ' + esc(r.lokasi || '-') + '</div>' +
+        '</div>' +
+        (r.catatan ? '<div style="font-size:12px;"><strong>Catatan:</strong> ' + esc(r.catatan) + '</div>' : '') +
+        itemsHtml;
+
+      document.getElementById('detailModalFooter').innerHTML =
+        '<button class="btn-outline" onclick="closeModal(\'detailModal\')">Tutup</button>';
+      document.getElementById('detailModal').classList.add('open');
+    }
+
+    function openStaffDetailModal(staffName) {
+      const insp = STATE.filtered.inspections.filter(function (r) { return (r.staffList || []).includes(staffName); });
+      const comp = STATE.filtered.complains.filter(function (c) { return (c.staffList || []).includes(staffName); });
+      const dc = insp.filter(function (r) { return r.activity === 'DAILY CHECK'; }).length;
+      const pm = insp.filter(function (r) { return r.activity === 'PM'; }).length;
+      const done = comp.filter(function (c) { return c.isDone; }).length;
+      const open = comp.length - done;
+      const handover = comp.filter(function (c) { return c.isHandover; }).length;
+
+      document.getElementById('detailModalTitle').textContent = 'Detail Kinerja Staf — ' + staffName;
+      document.getElementById('detailModalBody').innerHTML =
+        '<div style="display:flex;flex-wrap:wrap;gap:8px;">' +
+          '<span class="badge badge-blue">Daily Check: ' + dc + '</span>' +
+          '<span class="badge badge-green">Plan PM: ' + pm + '</span>' +
+          '<span class="badge badge-amber">Complain Baru: ' + comp.length + '</span>' +
+          '<span class="badge badge-green">Selesai DONE: ' + done + '</span>' +
+          '<span class="badge badge-red">Belum Done: ' + open + '</span>' +
+          '<span class="badge badge-indigo">Lanjutan Shift: ' + handover + '</span>' +
+        '</div>' +
+        '<div style="font-weight:700;font-size:12px;margin-top:4px;">Riwayat Aktivitas &amp; Complain Terbaru (ID Unik)</div>' +
+        '<div class="table-wrap" style="max-height:300px;overflow-y:auto;"><table><thead><tr><th>Tanggal</th><th>ID</th><th>Jenis</th><th>Fungsi</th><th>Status / Lokasi</th></tr></thead><tbody>' +
+        comp.slice(0, 10).map(function (c) {
+          return '<tr><td>' + esc(c.dateDisplay) + '</td><td><strong>' + esc(c.id) + '</strong></td><td><span class="badge badge-amber">COMPLAIN</span></td><td>' + esc(c.fungsi) + '</td><td>' + esc(c.status) + ' — ' + esc(c.temuan) + '</td></tr>';
+        }).join('') +
+        insp.slice(0, 15).map(function (r) {
+          return '<tr><td>' + esc(r.dateDisplay) + '</td><td><strong>' + esc(r.id) + '</strong></td><td><span class="badge badge-blue">' + esc(r.activity) + '</span></td><td>' + esc(r.fungsi) + '</td><td>' + esc(r.unit || r.lokasi || '-') + '</td></tr>';
+        }).join('') +
+        '</tbody></table></div>';
+
+      const safeName = staffName.replace(/'/g, "\\'");
+      document.getElementById('detailModalFooter').innerHTML =
+        '<button class="btn-primary" onclick="filterByStaffFromModal(\'' + safeName + '\')">Filter Dashboard ke Staf Ini</button>' +
+        '<button class="btn-outline" onclick="closeModal(\'detailModal\')">Tutup</button>';
+      document.getElementById('detailModal').classList.add('open');
+    }
+
+    function filterByStaffFromModal(staffName) {
+      document.getElementById('filterStaff').value = staffName;
+      closeModal('detailModal');
+      applyFilters();
+    }
+
+    function closeModal(id) {
+      document.getElementById(id).classList.remove('open');
+    }
+
+    function showToast(msg, type) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.className = 'toast show ' + (type || '');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(function () { el.classList.remove('show'); }, 3500);
+    }
+  </script>
+</body>
+</html>
