@@ -1099,27 +1099,81 @@ function getDashboardData(forceRefresh) {
     return fuelEvents;
   }
 
-  // A. Baca sumber inspeksi utama (REKAP SEMUA + seluruh sheet rekap & INSPEKSI untuk kelengkapan)
+  // A. Sumber EKSKLUSIF Daily Check & PM: sheet "INSPEKSI" (1 ID Unik = 1 Data)
   const gensetFuelEvents = [];
-  Array.prototype.push.apply(gensetFuelEvents, ingestRekapSheet_(CONFIG.SHEETS.REKAP_SEMUA, null, null));
-  Array.prototype.push.apply(gensetFuelEvents, ingestRekapSheet_(CONFIG.SHEETS.GENSET_DC, 'DAILY CHECK', 'GENSET'));
-  ingestRekapSheet_(CONFIG.SHEETS.GENSET_PM, 'PM', 'GENSET');
-  ingestRekapSheet_(CONFIG.SHEETS.AC_DC, 'DAILY CHECK', 'AC');
-  ingestRekapSheet_(CONFIG.SHEETS.AC_PM, 'PM', 'AC');
-  ingestRekapSheet_(CONFIG.SHEETS.ELEC_DC, 'DAILY CHECK', 'ELECTRICAL');
-  ingestRekapSheet_(CONFIG.SHEETS.ELEC_PM, 'PM', 'ELECTRICAL');
-  ingestRekapSheet_(CONFIG.SHEETS.PLUMB_ALL, null, 'PLUMBING & STP');
-  ingestRekapSheet_(CONFIG.SHEETS.PLUMB_DC, 'DAILY CHECK', 'PLUMBING & STP');
-  ingestRekapSheet_(CONFIG.SHEETS.PLUMB_PM, 'PM', 'PLUMBING & STP');
-  ingestRekapSheet_(CONFIG.SHEETS.GWT_DC, 'DAILY CHECK', 'GWT');
-  ingestRekapSheet_(CONFIG.SHEETS.GWT_PM, 'PM', 'GWT');
-  ingestRekapSheet_(CONFIG.SHEETS.LIFT, 'DAILY CHECK', 'LIFT');
-  ingestRekapSheet_(CONFIG.SHEETS.LIFT_PM, 'PM', 'LIFT');
-  ingestRekapSheet_(CONFIG.SHEETS.ESCALATOR, 'DAILY CHECK', 'ESCALATOR');
-  ingestRekapSheet_(CONFIG.SHEETS.ESCALATOR_PM, 'PM', 'ESCALATOR');
-  Array.prototype.push.apply(gensetFuelEvents, ingestRekapSheet_(CONFIG.SHEETS.INSPEKSI, null, null));
+  (function ingestInspeksiOnly_() {
+    const data = readSheetData_(ss, CONFIG.SHEETS.INSPEKSI);
+    if (!data || !data.values.length) return;
+    const h = data.headers;
+    const cDate = findCol_(h, ['tanggal', 'tgl', 'date']);
+    const cId = findCol_(h, ['id', 'id inspeksi']);
+    const cStaff = findCol_(h, ['nama_staff', 'nama staff', 'operator', 'staff']);
+    const cShift = findCol_(h, ['shift']);
+    const cAkt = findCol_(h, ['aktivitas']);
+    const cJakt = findCol_(h, ['jenis aktivitas', 'kategori', 'fungsi']);
+    const cUnit = findCol_(h, ['lokasi/tenant', 'unit']);
+    const cLok = findCol_(h, ['lantai/gedung', 'lokasi']);
+    const cJam = findCol_(h, ['jam mulai', 'jam', 'waktu']);
+    const cCat = findCol_(h, ['catatan']);
+    const cFuelDay = findCol_(h, ['level bahan bakar harian', 'bbm harian']);
+    const cFuelMon = findCol_(h, ['level bahan bakar bulanan', 'bbm bulanan']);
 
-  // Sumber UTAMA Item Pemeriksaan: sheet "inspeksi detail" (1 ID detail unik = 1 item)
+    for (let i = 0; i < data.values.length; i++) {
+      const rv = data.values[i];
+      const dv = data.displays[i];
+      const idKey = normalizeId_(cId !== -1 ? dv[cId] : '');
+      if (!idKey) continue;
+
+      const rawAkt = cAkt !== -1 ? dv[cAkt] : '';
+      const activity = rawAkt ? normalizeActivity_(rawAkt) : '';
+      if (activity !== 'DAILY CHECK' && activity !== 'PM') continue;
+
+      const parsedDate = cDate !== -1 ? parseAndFixDate_(rv[cDate], dv[cDate], todayStamp, todayParts) : null;
+      const parsedTime = cJam !== -1 ? parseTimeToHHMMSS_(rv[cJam], dv[cJam]) : '';
+      const staffList = cStaff !== -1 ? parseStaffList_(dv[cStaff]) : [];
+      const shift = cShift !== -1 ? normalizeShift_(dv[cShift]) : '';
+      const rawJakt = cJakt !== -1 ? dv[cJakt] : '';
+      const fungsi = rawJakt ? normalizeFungsi_(rawJakt, idKey) : normalizeFungsi_('', idKey);
+      const unit = cUnit !== -1 ? String(dv[cUnit] || '').trim() : '';
+      const lokasi = cLok !== -1 ? String(dv[cLok] || '').trim() : '';
+      const catatan = cCat !== -1 ? String(dv[cCat] || '').trim() : '';
+      const fuelDaily = cFuelDay !== -1 ? String(dv[cFuelDay] || '').trim() : '';
+      const fuelMonthly = cFuelMon !== -1 ? String(dv[cFuelMon] || '').trim() : '';
+
+      if (fuelDaily || fuelMonthly) {
+        gensetFuelEvents.push({
+          id: idKey,
+          dateIso: parsedDate ? parsedDate.iso : '',
+          dateDisplay: parsedDate ? parsedDate.display : '',
+          unit: unit || 'GENSET',
+          fuelDaily: fuelDaily,
+          fuelMonthly: fuelMonthly,
+          rowIdx: i
+        });
+      }
+
+      upsertInspection_({
+        id: idKey,
+        dateIso: parsedDate ? parsedDate.iso : '',
+        dateDisplay: parsedDate ? parsedDate.display : '',
+        time: parsedTime || '',
+        shift: shift,
+        activity: activity,
+        fungsi: fungsi,
+        unit: unit,
+        lokasi: lokasi,
+        staffList: staffList,
+        catatan: catatan,
+        fuelDaily: fuelDaily,
+        fuelMonthly: fuelMonthly,
+        sourceSheet: CONFIG.SHEETS.INSPEKSI
+      });
+    }
+  })();
+
+  // Sumber EKSKLUSIF Item Pemeriksaan: sheet "inspeksi detail" (tidak menambah ID inspeksi baru)
+  const detailItems = [];
+  const seenDetailId = {};
   const detailData = readSheetData_(ss, CONFIG.SHEETS.DETAIL);
   if (detailData && detailData.values.length) {
     const dh = detailData.headers;
@@ -1135,17 +1189,43 @@ function getDashboardData(forceRefresh) {
       const idKey = normalizeId_(dcId !== -1 ? dv[dcId] : '');
       if (!idKey) continue;
       const detailId = dcRowId !== -1 && dv[dcRowId] ? String(dv[dcRowId]).trim() : (idKey + '-R' + (i + 2));
-      upsertInspection_({
-        id: idKey,
-        activity: dcAkt !== -1 && dv[dcAkt] ? normalizeActivity_(dv[dcAkt]) : '',
-        fungsi: dcKat !== -1 && dv[dcKat] ? normalizeFungsi_(dv[dcKat], idKey) : normalizeFungsi_('', idKey),
-        isDetailItem: true,
+      const dKey = normalizeId_(detailId);
+      if (seenDetailId[dKey]) continue;
+      seenDetailId[dKey] = true;
+
+      const kondisi = normalizeKondisi_(dcKond !== -1 ? dv[dcKond] : '') || 'BELUM DIISI';
+      const cleanName = (dcItem !== -1 ? String(dv[dcItem] || '').trim() : '') || '(Item Pemeriksaan)';
+      const itemCatatan = dcCat !== -1 ? String(dv[dcCat] || '').trim() : '';
+      const parent = inspectionMap[idKey] || null;
+      const fungsi = (parent && parent.fungsi) || (dcKat !== -1 && dv[dcKat] ? normalizeFungsi_(dv[dcKat], idKey) : normalizeFungsi_('', idKey));
+      const activity = (parent && parent.activity) || (dcAkt !== -1 && dv[dcAkt] ? normalizeActivity_(dv[dcAkt]) : 'DAILY CHECK');
+
+      detailItems.push({
         detailId: detailId,
-        itemName: dcItem !== -1 ? String(dv[dcItem] || '').trim() : '',
-        kondisi: dcKond !== -1 ? String(dv[dcKond] || '').trim() : '',
-        itemCatatan: dcCat !== -1 ? String(dv[dcCat] || '').trim() : '',
-        sourceSheet: CONFIG.SHEETS.DETAIL
+        idInspeksi: idKey,
+        item: cleanName,
+        kondisi: kondisi,
+        catatan: itemCatatan,
+        fungsi: fungsi,
+        activity: activity,
+        dateIso: parent ? parent.dateIso : '',
+        dateDisplay: parent ? parent.dateDisplay : '',
+        shift: parent ? parent.shift : '',
+        staffList: parent ? parent.staffList : [],
+        staffDisplay: parent ? parent.staffList.join(', ') : '',
+        unit: parent ? parent.unit : '',
+        lokasi: parent ? parent.lokasi : ''
       });
+
+      if (parent) {
+        parent.items.push({
+          detailId: detailId,
+          item: cleanName,
+          kondisi: kondisi,
+          catatan: itemCatatan,
+          statusCek: ''
+        });
+      }
     }
   }
 
@@ -1180,22 +1260,6 @@ function getDashboardData(forceRefresh) {
       const unit = cUnit !== -1 ? String(dv[cUnit] || '').trim() : '';
 
       const extra = customMapper ? customMapper(rv, dv, h) : {};
-
-      // Gabungkan ke master inspeksi (menangkap ID seperti PUTR005 yang belum masuk REKAP SEMUA)
-      upsertInspection_({
-        id: idKey,
-        dateIso: parsedDate ? parsedDate.iso : '',
-        dateDisplay: parsedDate ? parsedDate.display : '',
-        time: parsedTime || '',
-        shift: shift,
-        activity: activity,
-        fungsi: fungsiName,
-        unit: unit,
-        lokasi: extra.lokasi || unit,
-        staffList: staffList,
-        catatan: extra.summaryText || '',
-        sourceSheet: sheetName
-      });
 
       if (!byId[idKey]) {
         byId[idKey] = Object.assign({
@@ -1495,11 +1559,12 @@ function getDashboardData(forceRefresh) {
       todayDisplay: todayParts.display,
       syncedAt: todayParts.timestamp,
       latencyMs: new Date().getTime() - t0,
-      tabsLoaded: 24,
-      tabsTotal: 24,
+      tabsLoaded: 8,
+      tabsTotal: 8,
       writeBackReady: true
     },
     inspections: inspections,
+    detailItems: detailItems,
     complains: complains,
     tankFuel: tankFuel,
     specialized: {

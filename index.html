@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
-  <script src="./sheets-live-client.js"></script>
+  <script src="./sheets-live-client.js?v=20261210-1"></script>
   <style>
     :root {
       --sidebar-bg: #0F172A;
@@ -1379,7 +1379,7 @@
           <section class="kpi-grid">
             <div class="kpi-card" style="--accent:#2563EB;">
               <div class="kpi-top">
-                <div class="kpi-label">Total Inspeksi (ID Unik)</div>
+                <div class="kpi-label">Total Inspeksi <span style="font-weight:600;color:#94A3B8;font-size:10px;text-transform:none;">(INSPEKSI)</span></div>
                 <span id="kpiInspeksiDelta" class="kpi-badge">+0 terbaru</span>
               </div>
               <div id="kpiTotalInspeksi" class="kpi-value">0</div>
@@ -2050,7 +2050,7 @@
         ? 'Google Apps Script Web App (Native Read + Write)'
         : (STATE.runtimeMode === 'server'
           ? 'Fast Live Server (Parallel Read + SSE Stream)'
-          : 'GitHub Pages / Static Direct Live (Parallel Browser Sync 24 Tab)');
+          : 'GitHub Pages / Static Direct Live (Parallel Browser Sync 8 Tab Inti)');
       const wbBadge = (STATE.runtimeMode === 'gas' || meta.writeBackReady)
         ? '<span class="badge badge-green">TERHUBUNG (Langsung Update Spreadsheet)</span>'
         : '<span class="badge badge-amber">BELUM DIATUR (Read Live Aktif)</span>';
@@ -2060,7 +2060,7 @@
         '<div><strong>Status Write-Back:</strong> ' + wbBadge + '</div>' +
         '<div><strong>Spreadsheet ID:</strong> <code>' + esc(meta.spreadsheetId || '1vXKVv3U5PhGMDSSQ1BKaEpH_0xX2wv2Xm1XqLIryGDU') + '</code></div>' +
         '<div><strong>Sinkronisasi Terakhir:</strong> ' + esc(meta.syncedAt || '-') + ' WITA' +
-          (typeof meta.latencyMs === 'number' ? ' • <strong>' + meta.latencyMs + ' ms</strong> (' + (meta.tabsLoaded || 0) + '/' + (meta.tabsTotal || 24) + ' tab)' : '') +
+          (typeof meta.latencyMs === 'number' ? ' • <strong>' + meta.latencyMs + ' ms</strong> (' + (meta.tabsLoaded || 0) + '/' + (meta.tabsTotal || 8) + ' tab)' : '') +
         '</div>';
 
       const urlSection = document.getElementById('connUrlSection');
@@ -2401,6 +2401,18 @@
       STATE.filtered.inspections = filteredInspections;
       STATE.filtered.complains = filteredComplains;
 
+      // Filter Item Pemeriksaan langsung dari sheet "inspeksi detail"
+      const rawDetails = STATE.raw.detailItems || null;
+      if (rawDetails) {
+        STATE.filtered.detailItems = rawDetails.filter(function (it) {
+          return matchCommonFilters(it, f, [
+            it.detailId, it.idInspeksi, it.item, it.kondisi, it.catatan, it.fungsi, it.activity, it.unit, it.lokasi, it.staffDisplay
+          ]);
+        });
+      } else {
+        STATE.filtered.detailItems = null;
+      }
+
       // Update indikator filter aktif & badge sidebar Complain
       const allOpenComplains = (STATE.raw.complains || []).filter(function (c) { return !c.isDone; }).length;
       const badgeEl = document.getElementById('navComplainBadge');
@@ -2436,10 +2448,17 @@
 
       let tidakBaik = 0;
       let kurangBaik = 0;
-      inspections.forEach(function (r) {
-        tidakBaik += (r.itemSummary && r.itemSummary.tidakBaik) || 0;
-        kurangBaik += (r.itemSummary && r.itemSummary.kurangBaik) || 0;
-      });
+      if (STATE.filtered.detailItems) {
+        STATE.filtered.detailItems.forEach(function (it) {
+          if (it.kondisi === 'TIDAK BAIK') tidakBaik++;
+          else if (it.kondisi === 'KURANG BAIK') kurangBaik++;
+        });
+      } else {
+        inspections.forEach(function (r) {
+          tidakBaik += (r.itemSummary && r.itemSummary.tidakBaik) || 0;
+          kurangBaik += (r.itemSummary && r.itemSummary.kurangBaik) || 0;
+        });
+      }
 
       const openComplains = complains.filter(function (c) { return !c.isDone; });
       const overdue24h = openComplains.filter(function (c) { return c.overdue24h; });
@@ -2538,13 +2557,22 @@
           allUniqueIds.add(r.id);
         }
         (r.staffList || []).forEach(function (s) { activeStaffSet.add(s); });
-        if (r.itemSummary) {
+        if (!STATE.filtered.detailItems && r.itemSummary) {
           totalItems += r.itemSummary.total;
           itemBaik += r.itemSummary.baik;
           itemKurang += r.itemSummary.kurangBaik;
           itemTidak += r.itemSummary.tidakBaik;
         }
       });
+
+      if (STATE.filtered.detailItems) {
+        STATE.filtered.detailItems.forEach(function (it) {
+          totalItems++;
+          if (it.kondisi === 'TIDAK BAIK') itemTidak++;
+          else if (it.kondisi === 'KURANG BAIK') itemKurang++;
+          else if (it.kondisi === 'BAIK') itemBaik++;
+        });
+      }
 
       let compDone = 0;
       let compOpen = 0;
@@ -2569,9 +2597,16 @@
       inspections.forEach(function (r) {
         if (latestDateIso && r.dateIso === latestDateIso) {
           latestInspeksiIds.add(r.id);
-          latestItemsCount += (r.itemSummary && r.itemSummary.total) || 0;
+          if (!STATE.filtered.detailItems) {
+            latestItemsCount += (r.itemSummary && r.itemSummary.total) || 0;
+          }
         }
       });
+      if (STATE.filtered.detailItems && latestDateIso) {
+        STATE.filtered.detailItems.forEach(function (it) {
+          if (it.dateIso === latestDateIso) latestItemsCount++;
+        });
+      }
       complains.forEach(function (c) {
         if (latestDateIso && c.dateIso === latestDateIso) {
           latestInspeksiIds.add(c.id);
