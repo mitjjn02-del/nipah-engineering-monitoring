@@ -810,6 +810,20 @@
       gap: 16px;
     }
 
+    .grid-2-staff {
+      display: grid;
+      grid-template-columns: 1.5fr 1fr;
+      gap: 16px;
+    }
+    .staff-chart-scroll {
+      overflow-x: auto;
+      padding-bottom: 4px;
+    }
+    .staff-chart-inner {
+      position: relative;
+      height: 340px;
+      width: 100%;
+    }
     .chart-box { position: relative; height: 270px; width: 100%; }
     .chart-box-lg { position: relative; height: 310px; width: 100%; }
 
@@ -1098,7 +1112,7 @@
     @media (max-width: 1280px) {
       .filter-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
       .tank-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-      .grid-2-weighted, .grid-2 { grid-template-columns: 1fr; }
+      .grid-2-weighted, .grid-2, .grid-2-staff { grid-template-columns: 1fr; }
     }
     @media (max-width: 1024px) {
       .sidebar { transform: translateX(-100%); }
@@ -1506,16 +1520,19 @@
           </section>
 
           <!-- Baris Visualisasi 2 Kolom (2): Kinerja Staf + Rekap Aktivitas & Complain per Fungsi -->
-          <section class="grid-2">
-            <div class="card">
+          <section class="grid-2-staff">
+            <div class="card" style="min-width:0;">
               <div class="card-header">
                 <div>
                   <div class="card-title">Grafik Kinerja &amp; Prospek Kerja Staf</div>
-                  <div class="card-subtitle">Klik batang staf untuk membuka detail aktivitas &amp; tindak lanjut staf</div>
+                  <div class="card-subtitle">Seluruh staf aktif (ID Unik) — klik batang staf untuk membuka detail aktivitas &amp; tindak lanjut</div>
                 </div>
+                <span id="staffChartCountBadge" class="badge badge-blue">0 Staf</span>
               </div>
-              <div class="chart-box-lg">
-                <canvas id="chartStaffPerformance"></canvas>
+              <div class="staff-chart-scroll">
+                <div id="staffChartInner" class="staff-chart-inner">
+                  <canvas id="chartStaffPerformance"></canvas>
+                </div>
               </div>
             </div>
 
@@ -2908,8 +2925,17 @@
       });
 
       const list = Object.values(map).sort(function (a, b) { return b.allIds.size - a.allIds.size; });
-      const topChartList = list.slice(0, 12);
-      const labels = topChartList.map(function (s) { return s.name; });
+      const allChartList = list;
+      const labels = allChartList.map(function (s) { return s.name; });
+
+      const countBadge = document.getElementById('staffChartCountBadge');
+      if (countBadge) countBadge.textContent = allChartList.length + ' Staf';
+
+      const innerWrap = document.getElementById('staffChartInner');
+      if (innerWrap) {
+        const minW = Math.max(540, allChartList.length * 42);
+        innerWrap.style.minWidth = minW + 'px';
+      }
 
       destroyChart('staffPerf');
       STATE.charts.staffPerf = new Chart(document.getElementById('chartStaffPerformance'), {
@@ -2917,12 +2943,12 @@
         data: {
           labels: labels,
           datasets: [
-            { label: 'Daily Check', data: topChartList.map(function (s) { return s.daily.size; }), backgroundColor: '#2563EB', borderRadius: 3 },
-            { label: 'Plan PM', data: topChartList.map(function (s) { return s.pm.size; }), backgroundColor: '#10B981', borderRadius: 3 },
-            { label: 'Complain Baru', data: topChartList.map(function (s) { return s.compNew.size; }), backgroundColor: '#F59E0B', borderRadius: 3 },
-            { label: 'Selesai DONE', data: topChartList.map(function (s) { return s.compDone.size; }), backgroundColor: '#059669', borderRadius: 3 },
-            { label: 'Belum Done', data: topChartList.map(function (s) { return s.compOpen.size; }), backgroundColor: '#EF4444', borderRadius: 3 },
-            { label: 'Lanjutan Shift', data: topChartList.map(function (s) { return s.handover.size; }), backgroundColor: '#8B5CF6', borderRadius: 3 }
+            { label: 'Daily Check', data: allChartList.map(function (s) { return s.daily.size; }), backgroundColor: '#2563EB', borderRadius: 3 },
+            { label: 'Plan PM', data: allChartList.map(function (s) { return s.pm.size; }), backgroundColor: '#10B981', borderRadius: 3 },
+            { label: 'Complain Baru', data: allChartList.map(function (s) { return s.compNew.size; }), backgroundColor: '#F59E0B', borderRadius: 3 },
+            { label: 'Selesai DONE', data: allChartList.map(function (s) { return s.compDone.size; }), backgroundColor: '#059669', borderRadius: 3 },
+            { label: 'Belum Done', data: allChartList.map(function (s) { return s.compOpen.size; }), backgroundColor: '#EF4444', borderRadius: 3 },
+            { label: 'Lanjutan Shift', data: allChartList.map(function (s) { return s.handover.size; }), backgroundColor: '#8B5CF6', borderRadius: 3 }
           ]
         },
         options: {
@@ -2936,20 +2962,25 @@
             legend: { position: 'top', labels: { usePointStyle: true, boxWidth: 7, font: { size: 10.5, weight: '600' } } }
           },
           scales: {
-            x: { grid: { display: false }, ticks: { font: { size: 10 }, maxRotation: 35 } },
+            x: {
+              grid: { display: false },
+              ticks: { autoSkip: false, font: { size: 9.5 }, minRotation: 40, maxRotation: 50 }
+            },
             y: { beginAtZero: true, ticks: { precision: 0, font: { size: 11 } }, grid: { color: '#F1F5F9' } }
           }
         }
       });
 
-      // Kartu Ringkasan Kinerja Staf (Top 8 dengan progress bar)
+      // Kartu Ringkasan Kinerja Staf (Seluruh staf dengan progress bar, bisa discroll)
       const topEl = document.getElementById('topStaffList');
       if (!list.length) {
         topEl.innerHTML = '<div class="empty-state">Belum ada data staf pada filter aktif.</div>';
         return;
       }
+      topEl.style.maxHeight = '360px';
+      topEl.style.overflowY = 'auto';
       const maxTotal = Math.max(1, list[0].allIds.size);
-      topEl.innerHTML = list.slice(0, 8).map(function (s) {
+      topEl.innerHTML = list.map(function (s) {
         const pct = Math.round((s.allIds.size / maxTotal) * 100);
         const safeName = s.name.replace(/'/g, "\\'");
         return '<div class="staff-bar-row" onclick="openStaffDetailModal(\'' + safeName + '\')">' +
