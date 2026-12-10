@@ -1008,7 +1008,15 @@ function getDashboardData(forceRefresh) {
     const cKond = findCol_(h, ['kondisi']);
     const cCat = findCol_(h, ['catatan']);
     const cStat = findCol_(h, ['status cek', 'cek']);
-    const cFuelDay = findCol_(h, ['level bahan bakar harian', 'bbm harian']);
+    const cFuelDay = findCol_(h, [
+      '(setelah)level bahan bakar harian',
+      '(setelah) level bahan bakar harian',
+      '(setelah) level bahan bakar',
+      '(setelah)level bahan bakar',
+      'setelah',
+      'level bahan bakar harian',
+      'bbm harian'
+    ]);
     const cFuelMon = findCol_(h, ['level bahan bakar bulanan', 'bbm bulanan']);
 
     const fuelEvents = [];
@@ -1115,7 +1123,15 @@ function getDashboardData(forceRefresh) {
     const cLok = findCol_(h, ['lantai/gedung', 'lokasi']);
     const cJam = findCol_(h, ['jam mulai', 'jam', 'waktu']);
     const cCat = findCol_(h, ['catatan']);
-    const cFuelDay = findCol_(h, ['level bahan bakar harian', 'bbm harian']);
+    const cFuelDay = findCol_(h, [
+      '(setelah)level bahan bakar harian',
+      '(setelah) level bahan bakar harian',
+      '(setelah) level bahan bakar',
+      '(setelah)level bahan bakar',
+      'setelah',
+      'level bahan bakar harian',
+      'bbm harian'
+    ]);
     const cFuelMon = findCol_(h, ['level bahan bakar bulanan', 'bbm bulanan']);
 
     for (let i = 0; i < data.values.length; i++) {

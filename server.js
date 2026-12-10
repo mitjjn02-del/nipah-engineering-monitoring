@@ -578,7 +578,15 @@ async function buildLiveDashboardPayload() {
       const cLok = findCol(h, ['lantai/gedung', 'lokasi']);
       const cJam = findCol(h, ['jam mulai', 'jam', 'waktu']);
       const cCat = findCol(h, ['catatan']);
-      const cFuelDay = findCol(h, ['level bahan bakar harian', 'bbm harian']);
+      const cFuelDay = findCol(h, [
+        '(setelah)level bahan bakar harian',
+        '(setelah) level bahan bakar harian',
+        '(setelah) level bahan bakar',
+        '(setelah)level bahan bakar',
+        'setelah',
+        'level bahan bakar harian',
+        'bbm harian'
+      ]);
       const cFuelMon = findCol(h, ['level bahan bakar bulanan', 'bbm bulanan']);
 
       for (let i = 0; i < ds.rows.length; i++) {
