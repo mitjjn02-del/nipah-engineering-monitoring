@@ -2607,6 +2607,9 @@
       }
 
       renderOperationalAlerts();
+      
+      renderFollowUpRadar(filteredComplains);
+
 
       if (STATE.activeView === 'DASHBOARD') {
         renderDashboardView();
@@ -2833,7 +2836,6 @@
 
       // 7) Render Feed Aktivitas Terbaru & Complain Terbaru
       renderBottomFeeds(inspections, complains);
-      renderFollowUpRadar(complains);
     }
 
     function renderTankFuelCards() {
