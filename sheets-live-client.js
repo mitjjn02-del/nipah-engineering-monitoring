@@ -30,6 +30,19 @@
     { key: 'HYDRANT', name: 'HYDRANT', gid: '1982304493', kind: 'spec', fn: 'HYDRANT' }
   ];
 
+  // Spreadsheet Arsip Tahunan (data > 60 hari yang diarsipkan otomatis agar web tetap tampil 1 tahun penuh)
+  const ARCHIVE_SPREADSHEET_ID = '1w0HG43RfDJkylwzsQELKI0_Edk_YAk8hQVRr8iwLd2c';
+  const ARCHIVE_TABS = [
+    { key: 'INSPEKSI', name: 'INSPEKSI', gid: '0', kind: 'inspeksi' },
+    { key: 'COMPLAIN', name: 'COMPLAIN_TEMUAN', gid: '1009440297', kind: 'complain' },
+    { key: 'DETAIL', name: 'inspeksi detail', gid: '1387283464', kind: 'detail' },
+    { key: 'UTILITY_CHILLER', name: 'UTILITY CHILLER', gid: '421093523', kind: 'spec', fn: 'UTILITY CHILLER' },
+    { key: 'UTILITY_MALL', name: 'UTILITY MALL', gid: '1287323134', kind: 'spec', fn: 'UTILITY MALL' },
+    { key: 'PUTR', name: 'PUTR', gid: '1797900082', kind: 'spec', fn: 'PUTR' },
+    { key: 'GAS', name: 'GAS', gid: '523068206', kind: 'spec', fn: 'GAS' },
+    { key: 'HYDRANT', name: 'HYDRANT', gid: '2090001383', kind: 'spec', fn: 'HYDRANT' }
+  ];
+
   function getAppsScriptUrl() {
     try {
       const saved = localStorage.getItem(STORAGE_KEY_URL);
@@ -302,8 +315,9 @@
     return -1;
   }
 
-  async function fetchTabCsv(tab) {
-    const url = 'https://docs.google.com/spreadsheets/d/' + SPREADSHEET_ID + '/gviz/tq?tqx=out:csv&headers=1&gid=' + tab.gid + '&_=' + Date.now();
+  async function fetchTabCsv(tab, sheetId) {
+    const targetId = sheetId || SPREADSHEET_ID;
+    const url = 'https://docs.google.com/spreadsheets/d/' + targetId + '/gviz/tq?tqx=out:csv&headers=1&gid=' + tab.gid + '&_=' + Date.now();
     try {
       const res = await fetch(url, { cache: 'no-store' });
       if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -322,12 +336,34 @@
     const todayStamp = dayStamp(todayParts.year, todayParts.month, todayParts.day);
     const nowMs = Date.now();
 
-    const fetchedList = await Promise.all(SHEET_TABS.map(fetchTabCsv));
+    const activePromise = Promise.all(SHEET_TABS.map(function (t) { return fetchTabCsv(t, SPREADSHEET_ID); }));
+    const archivePromise = ARCHIVE_SPREADSHEET_ID
+      ? Promise.all(ARCHIVE_TABS.map(function (t) { return fetchTabCsv(t, ARCHIVE_SPREADSHEET_ID); }))
+      : Promise.resolve([]);
+    const results = await Promise.all([activePromise, archivePromise]);
+    const fetchedList = results[0];
+    const archiveList = results[1];
+
     const byKey = {};
     let tabsOk = 0;
     fetchedList.forEach(function (item) {
       byKey[item.tab.key] = item;
       if (!item.error) tabsOk++;
+    });
+
+    // Gabungkan data dari Spreadsheet Arsip (jika ada) tanpa merusak data aktif
+    archiveList.forEach(function (arc) {
+      if (arc.error || !arc.rows || !arc.rows.length) return;
+      const act = byKey[arc.tab.key];
+      if (!act || !act.headers || !act.headers.length) {
+        byKey[arc.tab.key] = arc;
+        return;
+      }
+      if (arc.tab.kind === 'spec') {
+        act.rows = arc.rows.concat(act.rows);
+      } else {
+        act.rows = act.rows.concat(arc.rows);
+      }
     });
 
     if (tabsOk === 0) {
@@ -541,6 +577,9 @@
         const rawDate = cDate !== -1 ? row[cDate] : '';
         const parsedDate = rawDate ? parseAndFixDate(rawDate, todayStamp, todayParts) : null;
         if (parsedDate && parsedDate.fixed) recordAnomaly('date', idKey, sheetName, rawDate, parsedDate.display);
+        const inspFallback = (!parsedDate && inspectionMap[idKey]) ? inspectionMap[idKey] : null;
+        const effDateIso = parsedDate ? parsedDate.iso : (inspFallback ? inspFallback.dateIso : '');
+        const effDateDisplay = parsedDate ? parsedDate.display : (inspFallback ? inspFallback.dateDisplay : '');
 
         const rawJam = cJam !== -1 ? row[cJam] : '';
         const parsedTime = rawJam ? parseTimeToHHMMSS(rawJam) : { value: '', fixed: false };
@@ -554,7 +593,7 @@
 
         if (!byId[idKey]) {
           byId[idKey] = Object.assign({
-            id: idKey, dateIso: parsedDate ? parsedDate.iso : '', dateDisplay: parsedDate ? parsedDate.display : '',
+            id: idKey, dateIso: effDateIso, dateDisplay: effDateDisplay,
             time: parsedTime.value || '', shift: shift, activity: activity, fungsi: fn,
             unit: unit, staffList: staffList, staffDisplay: staffList.join(', '), rowCount: 1, _order: i
           }, extra);
@@ -564,7 +603,7 @@
           ex.rowCount++;
           ex.staffList = mergeUniqueArray(ex.staffList, staffList);
           ex.staffDisplay = ex.staffList.join(', ');
-          if (parsedDate && (!ex.dateIso || parsedDate.iso >= ex.dateIso)) { ex.dateIso = parsedDate.iso; ex.dateDisplay = parsedDate.display; }
+          if (effDateIso && (!ex.dateIso || effDateIso >= ex.dateIso)) { ex.dateIso = effDateIso; ex.dateDisplay = effDateDisplay; }
           if (parsedTime.value) ex.time = parsedTime.value;
           if (unit && ex.unit.indexOf(unit) === -1) ex.unit = ex.unit ? ex.unit + ' / ' + unit : unit;
           Object.keys(extra).forEach(function (k) {
