@@ -2323,6 +2323,7 @@
     function clearFunctionFilter() {
       document.getElementById('filterFungsi').value = '';
       applyFilters();
+    }
 
     function focusStaffChart(staffName) {
       const next = (STATE.focusedStaff === staffName) ? '' : String(staffName || '');
@@ -2356,7 +2357,6 @@
       const sel = document.getElementById('filterStaff');
       const staff = (STATE.focusedStaff || (sel ? sel.value : '') || '').trim();
       if (staff) openStaffDetailModal(staff);
-    }
     }
 
     function populateFilterDropdowns() {
