@@ -820,7 +820,22 @@
       return b.dateIso !== a.dateIso ? (b.dateIso || '').localeCompare(a.dateIso || '') : (b._order || 0) - (a._order || 0);
     });
 
-    const tankFuel = buildTankFuel(utilityMallRows, hydrantRows, gensetFuelEvents, gasRows);
+    const strictYearFilter = (/^\d{4}$/.test(selYear)) ? (selYear + '-') : '';
+    const matchStrictYear = function (r) { return !!(r && r.dateIso && r.dateIso.indexOf(strictYearFilter) === 0); };
+    const finalInspections = strictYearFilter ? inspections.filter(matchStrictYear) : inspections;
+    const finalInspIdSet = strictYearFilter ? new Set(finalInspections.map(function (r) { return r.id; })) : null;
+    const finalDetailItems = strictYearFilter ? detailItems.filter(function (it) {
+      return (it.dateIso && it.dateIso.indexOf(strictYearFilter) === 0) || (it.idInspeksi && finalInspIdSet.has(it.idInspeksi));
+    }) : detailItems;
+    const finalComplains = strictYearFilter ? complains.filter(matchStrictYear) : complains;
+    const finalGasRows = strictYearFilter ? gasRows.filter(matchStrictYear) : gasRows;
+    const finalHydrantRows = strictYearFilter ? hydrantRows.filter(matchStrictYear) : hydrantRows;
+    const finalUtilityMallRows = strictYearFilter ? utilityMallRows.filter(matchStrictYear) : utilityMallRows;
+    const finalUtilityChillerRows = strictYearFilter ? utilityChillerRows.filter(matchStrictYear) : utilityChillerRows;
+    const finalPutrRows = strictYearFilter ? putrRows.filter(matchStrictYear) : putrRows;
+    const finalGensetFuelEvents = strictYearFilter ? gensetFuelEvents.filter(matchStrictYear) : gensetFuelEvents;
+
+    const tankFuel = buildTankFuel(finalUtilityMallRows, finalHydrantRows, finalGensetFuelEvents, finalGasRows);
 
     return {
       meta: {
@@ -837,13 +852,13 @@
         directMode: true,
         anomalies: anomalies
       },
-      inspections: inspections,
-      detailItems: detailItems,
-      complains: complains,
+      inspections: finalInspections,
+      detailItems: finalDetailItems,
+      complains: finalComplains,
       tankFuel: tankFuel,
       specialized: {
-        gas: gasRows, hydrant: hydrantRows, utilityMall: utilityMallRows,
-        utilityChiller: utilityChillerRows, putr: putrRows
+        gas: finalGasRows, hydrant: finalHydrantRows, utilityMall: finalUtilityMallRows,
+        utilityChiller: finalUtilityChillerRows, putr: finalPutrRows
       }
     };
   }
