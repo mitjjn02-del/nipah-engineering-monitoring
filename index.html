@@ -1357,7 +1357,7 @@
 
             <div class="field-group">
               <label class="field-label" for="filterStaff">Nama Staf</label>
-              <select id="filterStaff" class="select-ctrl" onchange="applyFilters()">
+              <select id="filterStaff" class="select-ctrl" onchange="STATE.focusedStaff = this.value; applyFilters();">
                 <option value="">Semua Staf</option>
               </select>
             </div>
@@ -1525,9 +1525,13 @@
               <div class="card-header">
                 <div>
                   <div class="card-title">Grafik Kinerja &amp; Prospek Kerja Staf</div>
-                  <div class="card-subtitle">Seluruh staf aktif (ID Unik) — klik batang staf untuk membuka detail aktivitas &amp; tindak lanjut</div>
+                  <div class="card-subtitle">Klik nama staf di daftar Ringkasan Kinerja Staf (atau pilih di filter Nama Staf) untuk menampilkan grafik khusus staf tersebut</div>
                 </div>
-                <span id="staffChartCountBadge" class="badge badge-blue">0 Staf</span>
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                  <button id="btnStaffChartDetail" type="button" class="btn-outline" style="display:none;padding:4px 10px;font-size:11px;" onclick="openFocusedStaffModal()">Lihat Detail</button>
+                  <button id="btnResetStaffChart" type="button" class="btn-outline" style="display:none;padding:4px 10px;font-size:11px;" onclick="resetStaffChartFocus()">Tampilkan Semua Staf</button>
+                  <span id="staffChartCountBadge" class="badge badge-blue">0 Staf</span>
+                </div>
               </div>
               <div class="staff-chart-scroll">
                 <div id="staffChartInner" class="staff-chart-inner">
@@ -1730,7 +1734,7 @@
       raw: null,
       activeView: 'DASHBOARD',
       activeSubTab: 'ALL',
-      quickRange: 'all',
+      quickRange: 'all',       focusedStaff: '',
       alertDismissed: false,
       autoSyncTimer: null,
       isSyncing: false,
@@ -1742,7 +1746,7 @@
       },
       filtered: {
         inspections: [],
-        complains: []
+        complains: [],         allStaffInspections: [],         allStaffComplains: []
       }
     };
 
@@ -2309,7 +2313,7 @@
       document.getElementById('nativeStart').value = '';
       document.getElementById('nativeEnd').value = '';
       document.getElementById('filterShift').value = '';
-      document.getElementById('filterStaff').value = '';
+      STATE.focusedStaff = ''; document.getElementById('filterStaff').value = '';
       document.getElementById('filterFungsi').value = '';
       document.getElementById('filterSearch').value = '';
       setQuickRangeButtonState('all');
@@ -2319,6 +2323,40 @@
     function clearFunctionFilter() {
       document.getElementById('filterFungsi').value = '';
       applyFilters();
+
+    function focusStaffChart(staffName) {
+      const next = (STATE.focusedStaff === staffName) ? '' : String(staffName || '');
+      STATE.focusedStaff = next;
+      const sel = document.getElementById('filterStaff');
+      if (sel) {
+        const hasOpt = !next || Array.from(sel.options).some(function (o) { return o.value === next; });
+        if (hasOpt) sel.value = next;
+        else if (!next) sel.value = '';
+      }
+      applyFilters();
+      if (next) {
+        const canvas = document.getElementById('chartStaffPerformance');
+        if (canvas && canvas.getBoundingClientRect) {
+          const rect = canvas.getBoundingClientRect();
+          if (rect.top < 0 || rect.bottom > (window.innerHeight || 800)) {
+            canvas.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+        }
+      }
+    }
+
+    function resetStaffChartFocus() {
+      STATE.focusedStaff = '';
+      const sel = document.getElementById('filterStaff');
+      if (sel) sel.value = '';
+      applyFilters();
+    }
+
+    function openFocusedStaffModal() {
+      const sel = document.getElementById('filterStaff');
+      const staff = (STATE.focusedStaff || (sel ? sel.value : '') || '').trim();
+      if (staff) openStaffDetailModal(staff);
+    }
     }
 
     function populateFilterDropdowns() {
@@ -2384,45 +2422,58 @@
     function applyFilters() {
       if (!STATE.raw) return;
       const f = getActiveFilters();
+      const activeStaff = (f.staff || STATE.focusedStaff || '').trim();
+      const fWithStaff = Object.assign({}, f, { staff: activeStaff });
+      const fNoStaff = Object.assign({}, f, { staff: '' });
 
       // Deduplikasi tambahan berbasis Set ID sebagai jaminan 1 ID = 1 Data
       const seenInsp = new Set();
       const filteredInspections = [];
+      const allStaffInspections = [];
       (STATE.raw.inspections || []).forEach(function (r) {
         const key = String(r.id || '').trim().toUpperCase();
         if (!key || seenInsp.has(key)) return;
-        const ok = matchCommonFilters(r, f, [
+        const fields = [
           r.id, r.unit, r.lokasi, r.staffDisplay, r.fungsi, r.activity, r.catatan,
           (r.items || []).map(function (it) { return it.item + ' ' + it.kondisi; }).join(' ')
-        ]);
-        if (ok) {
+        ];
+        if (matchCommonFilters(r, fNoStaff, fields)) {
           seenInsp.add(key);
-          filteredInspections.push(r);
+          allStaffInspections.push(r);
+          if (!fWithStaff.staff || (r.staffList || []).includes(fWithStaff.staff)) {
+            filteredInspections.push(r);
+          }
         }
       });
 
       const seenComp = new Set();
       const filteredComplains = [];
+      const allStaffComplains = [];
       (STATE.raw.complains || []).forEach(function (c) {
         const key = String(c.id || '').trim().toUpperCase();
         if (!key || seenComp.has(key)) return;
-        const ok = matchCommonFilters(c, f, [
+        const fields = [
           c.id, c.woSebelumnya, c.lokasi, c.lantai, c.temuan, c.tindakan, c.alasanBelumDone, c.staffDisplay, c.fungsi, c.status
-        ]);
-        if (ok) {
+        ];
+        if (matchCommonFilters(c, fNoStaff, fields)) {
           seenComp.add(key);
-          filteredComplains.push(c);
+          allStaffComplains.push(c);
+          if (!fWithStaff.staff || (c.staffList || []).includes(fWithStaff.staff)) {
+            filteredComplains.push(c);
+          }
         }
       });
 
       STATE.filtered.inspections = filteredInspections;
       STATE.filtered.complains = filteredComplains;
+      STATE.filtered.allStaffInspections = allStaffInspections;
+      STATE.filtered.allStaffComplains = allStaffComplains;
 
       // Filter Item Pemeriksaan langsung dari sheet "inspeksi detail"
       const rawDetails = STATE.raw.detailItems || null;
       if (rawDetails) {
         STATE.filtered.detailItems = rawDetails.filter(function (it) {
-          return matchCommonFilters(it, f, [
+          return matchCommonFilters(it, fWithStaff, [
             it.detailId, it.idInspeksi, it.item, it.kondisi, it.catatan, it.fungsi, it.activity, it.unit, it.lokasi, it.staffDisplay
           ]);
         });
@@ -2669,7 +2720,7 @@
       renderFunctionChartsAndTable(inspections, complains);
 
       // 6) Render Grafik Kinerja Staf (6-series) + Top Staff Summary
-      renderStaffPerformance(inspections, complains);
+      renderStaffPerformance(inspections, complains, STATE.filtered.allStaffInspections, STATE.filtered.allStaffComplains);
 
       // 7) Render Feed Aktivitas Terbaru & Complain Terbaru
       renderBottomFeeds(inspections, complains);
@@ -2886,7 +2937,9 @@
       }).join('');
     }
 
-    function renderStaffPerformance(inspections, complains) {
+    function renderStaffPerformance(inspections, complains, allStaffInsp, allStaffComp) {
+      const sourceInsp = Array.isArray(allStaffInsp) ? allStaffInsp : inspections;
+      const sourceComp = Array.isArray(allStaffComp) ? allStaffComp : complains;
       // Setiap staf dihitung 1x per ID Unik (tidak ganda bila muncul berkali-kali pada ID sama)
       const map = {};
       function ensureStaff(name) {
@@ -2895,7 +2948,7 @@
             name: name,
             daily: new Set(),
             pm: new Set(),
-            compNew: new Set(),
+            compAll: new Set(),
             compDone: new Set(),
             compOpen: new Set(),
             handover: new Set(),
@@ -2905,7 +2958,7 @@
         return map[name];
       }
 
-      inspections.forEach(function (r) {
+      sourceInsp.forEach(function (r) {
         (r.staffList || []).forEach(function (st) {
           const o = ensureStaff(st);
           if (r.activity === 'DAILY CHECK') { o.daily.add(r.id); o.allIds.add(r.id); }
@@ -2913,10 +2966,10 @@
         });
       });
 
-      complains.forEach(function (c) {
+      sourceComp.forEach(function (c) {
         (c.staffList || []).forEach(function (st) {
           const o = ensureStaff(st);
-          o.compNew.add(c.id);
+          o.compAll.add(c.id);
           o.allIds.add(c.id);
           if (c.isDone) o.compDone.add(c.id);
           else o.compOpen.add(c.id);
@@ -2925,51 +2978,117 @@
       });
 
       const list = Object.values(map).sort(function (a, b) { return b.allIds.size - a.allIds.size; });
-      const allChartList = list;
-      const labels = allChartList.map(function (s) { return s.name; });
-
+      const staffSelEl = document.getElementById('filterStaff');
+      const selectedStaff = ((staffSelEl ? staffSelEl.value : '') || STATE.focusedStaff || '').trim();
       const countBadge = document.getElementById('staffChartCountBadge');
-      if (countBadge) countBadge.textContent = allChartList.length + ' Staf';
-
+      const resetBtn = document.getElementById('btnResetStaffChart');
+      const detailBtn = document.getElementById('btnStaffChartDetail');
       const innerWrap = document.getElementById('staffChartInner');
-      if (innerWrap) {
-        const minW = Math.max(540, allChartList.length * 42);
-        innerWrap.style.minWidth = minW + 'px';
-      }
 
       destroyChart('staffPerf');
-      STATE.charts.staffPerf = new Chart(document.getElementById('chartStaffPerformance'), {
-        type: 'bar',
-        data: {
-          labels: labels,
-          datasets: [
-            { label: 'Daily Check', data: allChartList.map(function (s) { return s.daily.size; }), backgroundColor: '#2563EB', borderRadius: 3 },
-            { label: 'Plan PM', data: allChartList.map(function (s) { return s.pm.size; }), backgroundColor: '#10B981', borderRadius: 3 },
-            { label: 'Complain Baru', data: allChartList.map(function (s) { return s.compNew.size; }), backgroundColor: '#F59E0B', borderRadius: 3 },
-            { label: 'Selesai DONE', data: allChartList.map(function (s) { return s.compDone.size; }), backgroundColor: '#059669', borderRadius: 3 },
-            { label: 'Belum Done', data: allChartList.map(function (s) { return s.compOpen.size; }), backgroundColor: '#EF4444', borderRadius: 3 },
-            { label: 'Lanjutan Shift', data: allChartList.map(function (s) { return s.handover.size; }), backgroundColor: '#8B5CF6', borderRadius: 3 }
-          ]
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          onClick: function (evt, els) {
-            if (!els || !els.length) return;
-            openStaffDetailModal(labels[els[0].index]);
+      if (selectedStaff) {
+        const st = map[selectedStaff] || {
+          name: selectedStaff,
+          daily: new Set(),
+          pm: new Set(),
+          compAll: new Set(),
+          compDone: new Set(),
+          compOpen: new Set(),
+          handover: new Set(),
+          allIds: new Set()
+        };
+        if (countBadge) countBadge.textContent = 'Staf: ' + st.name;
+        if (resetBtn) resetBtn.style.display = 'inline-block';
+        if (detailBtn) detailBtn.style.display = 'inline-block';
+        if (innerWrap) innerWrap.style.minWidth = '100%';
+
+        STATE.charts.staffPerf = new Chart(document.getElementById('chartStaffPerformance'), {
+          type: 'bar',
+          data: {
+            labels: ['Daily Check', 'PM', 'Complain', 'Complain Selesai', 'Complain Belum Done'],
+            datasets: [{
+              label: st.name,
+              data: [st.daily.size, st.pm.size, st.compAll.size, st.compDone.size, st.compOpen.size],
+              backgroundColor: ['#2563EB', '#10B981', '#F59E0B', '#059669', '#EF4444'],
+              borderRadius: 6,
+              maxBarThickness: 64
+            }]
           },
-          plugins: {
-            legend: { position: 'top', labels: { usePointStyle: true, boxWidth: 7, font: { size: 10.5, weight: '600' } } }
-          },
-          scales: {
-            x: {
-              grid: { display: false },
-              ticks: { autoSkip: false, font: { size: 9.5 }, minRotation: 40, maxRotation: 50 }
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            onClick: function () {
+              openStaffDetailModal(st.name);
             },
-            y: { beginAtZero: true, ticks: { precision: 0, font: { size: 11 } }, grid: { color: '#F1F5F9' } }
+            plugins: {
+              title: {
+                display: true,
+                text: 'Kinerja Staf: ' + st.name,
+                font: { size: 12.5, weight: '700' },
+                color: '#0F172A'
+              },
+              legend: {
+                display: true,
+                position: 'top',
+                labels: { usePointStyle: true, boxWidth: 8, font: { size: 11, weight: '600' } }
+              }
+            },
+            scales: {
+              x: {
+                grid: { display: false },
+                ticks: { font: { size: 11, weight: '600' } }
+              },
+              y: {
+                beginAtZero: true,
+                ticks: { precision: 0, font: { size: 11 } },
+                grid: { color: '#F1F5F9' }
+              }
+            }
           }
+        });
+      } else {
+        const allChartList = list;
+        const labels = allChartList.map(function (s) { return s.name; });
+        if (countBadge) countBadge.textContent = allChartList.length + ' Staf';
+        if (resetBtn) resetBtn.style.display = 'none';
+        if (detailBtn) detailBtn.style.display = 'none';
+        if (innerWrap) {
+          const minW = Math.max(540, allChartList.length * 42);
+          innerWrap.style.minWidth = minW + 'px';
         }
-      });
+
+        STATE.charts.staffPerf = new Chart(document.getElementById('chartStaffPerformance'), {
+          type: 'bar',
+          data: {
+            labels: labels,
+            datasets: [
+              { label: 'Daily Check', data: allChartList.map(function (s) { return s.daily.size; }), backgroundColor: '#2563EB', borderRadius: 3 },
+              { label: 'PM', data: allChartList.map(function (s) { return s.pm.size; }), backgroundColor: '#10B981', borderRadius: 3 },
+              { label: 'Complain', data: allChartList.map(function (s) { return s.compAll.size; }), backgroundColor: '#F59E0B', borderRadius: 3 },
+              { label: 'Complain Selesai', data: allChartList.map(function (s) { return s.compDone.size; }), backgroundColor: '#059669', borderRadius: 3 },
+              { label: 'Complain Belum Done', data: allChartList.map(function (s) { return s.compOpen.size; }), backgroundColor: '#EF4444', borderRadius: 3 }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            onClick: function (evt, els) {
+              if (!els || !els.length) return;
+              focusStaffChart(labels[els[0].index]);
+            },
+            plugins: {
+              legend: { position: 'top', labels: { usePointStyle: true, boxWidth: 7, font: { size: 10.5, weight: '600' } } }
+            },
+            scales: {
+              x: {
+                grid: { display: false },
+                ticks: { autoSkip: false, font: { size: 9.5 }, minRotation: 40, maxRotation: 50 }
+              },
+              y: { beginAtZero: true, ticks: { precision: 0, font: { size: 11 } }, grid: { color: '#F1F5F9' } }
+            }
+          }
+        });
+      }
 
       // Kartu Ringkasan Kinerja Staf (Seluruh staf dengan progress bar, bisa discroll)
       const topEl = document.getElementById('topStaffList');
@@ -2982,17 +3101,24 @@
       const maxTotal = Math.max(1, list[0].allIds.size);
       topEl.innerHTML = list.map(function (s) {
         const pct = Math.round((s.allIds.size / maxTotal) * 100);
-        const safeName = s.name.replace(/'/g, "\\'");
-        return '<div class="staff-bar-row" onclick="openStaffDetailModal(\'' + safeName + '\')">' +
+        const safeName = s.name.replace(/'/g, "\\\'");
+        const isSel = selectedStaff && s.name === selectedStaff;
+        const rowStyle = isSel
+          ? 'cursor:pointer;border:1.5px solid #2563EB;background:#EFF6FF;border-radius:10px;padding:8px 10px;'
+          : 'cursor:pointer;';
+        return '<div class="staff-bar-row" style="' + rowStyle + '" onclick="focusStaffChart(\'' + safeName + '\')">' +
           '<div class="staff-bar-head">' +
-            '<span>' + esc(s.name) + '</span>' +
-            '<span style="color:#2563EB;">' + s.allIds.size + ' aktivitas</span>' +
+            '<span style="' + (isSel ? 'color:#1D4ED8;font-weight:800;' : '') + '">' + esc(s.name) + (isSel ? ' ✓' : '') + '</span>' +
+            '<span style="display:inline-flex;align-items:center;gap:8px;">' +
+              '<span style="color:#2563EB;">' + s.allIds.size + ' aktivitas</span>' +
+              '<button type="button" class="btn-outline" style="padding:2px 7px;font-size:10.5px;line-height:1.3;" onclick="event.stopPropagation(); openStaffDetailModal(\'' + safeName + '\')">Detail</button>' +
+            '</span>' +
           '</div>' +
           '<div class="progress-track" style="height:7px;">' +
             '<div class="progress-fill" style="width:' + pct + '%;background:linear-gradient(90deg,#2563EB,#6366F1);"></div>' +
           '</div>' +
           '<div class="feed-meta">' +
-            '<span>DC: ' + s.daily.size + ' • PM: ' + s.pm.size + ' • Complain: ' + s.compNew.size + '</span>' +
+            '<span>DC: ' + s.daily.size + ' • PM: ' + s.pm.size + ' • Complain: ' + s.compAll.size + '</span>' +
             '<span>Done: ' + s.compDone.size + (s.compOpen.size ? ' • Open: ' + s.compOpen.size : '') + '</span>' +
           '</div>' +
         '</div>';
@@ -3519,7 +3645,7 @@
     }
 
     function filterByStaffFromModal(staffName) {
-      document.getElementById('filterStaff').value = staffName;
+      STATE.focusedStaff = staffName; document.getElementById('filterStaff').value = staffName;
       closeModal('detailModal');
       applyFilters();
     }
