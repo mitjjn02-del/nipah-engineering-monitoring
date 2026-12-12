@@ -30,18 +30,62 @@
     { key: 'HYDRANT', name: 'HYDRANT', gid: '1982304493', kind: 'spec', fn: 'HYDRANT' }
   ];
 
-  // Spreadsheet Arsip Tahunan (data > 60 hari yang diarsipkan otomatis agar web tetap tampil 1 tahun penuh)
-  const ARCHIVE_SPREADSHEET_ID = '1w0HG43RfDJkylwzsQELKI0_Edk_YAk8hQVRr8iwLd2c';
-  const ARCHIVE_TABS = [
-    { key: 'INSPEKSI', name: 'INSPEKSI', gid: '0', kind: 'inspeksi' },
-    { key: 'COMPLAIN', name: 'COMPLAIN_TEMUAN', gid: '1009440297', kind: 'complain' },
-    { key: 'DETAIL', name: 'inspeksi detail', gid: '1387283464', kind: 'detail' },
-    { key: 'UTILITY_CHILLER', name: 'UTILITY CHILLER', gid: '421093523', kind: 'spec', fn: 'UTILITY CHILLER' },
-    { key: 'UTILITY_MALL', name: 'UTILITY MALL', gid: '1287323134', kind: 'spec', fn: 'UTILITY MALL' },
-    { key: 'PUTR', name: 'PUTR', gid: '1797900082', kind: 'spec', fn: 'PUTR' },
-    { key: 'GAS', name: 'GAS', gid: '523068206', kind: 'spec', fn: 'GAS' },
-    { key: 'HYDRANT', name: 'HYDRANT', gid: '2090001383', kind: 'spec', fn: 'HYDRANT' }
-  ];
+  const STORAGE_KEY_ARCHIVE_YEAR = 'nipah_archive_year_v1';
+  const ARCHIVE_SHEETS_BY_YEAR = {
+    '2026': {
+      id: '1w0HG43RfDJkylwzsQELKI0_Edk_YAk8hQVRr8iwLd2c',
+      tabs: [
+        { key: 'INSPEKSI', name: 'INSPEKSI', gid: '0', kind: 'inspeksi' },
+        { key: 'COMPLAIN', name: 'COMPLAIN_TEMUAN', gid: '1009440297', kind: 'complain' },
+        { key: 'DETAIL', name: 'inspeksi detail', gid: '1387283464', kind: 'detail' },
+        { key: 'UTILITY_CHILLER', name: 'UTILITY CHILLER', gid: '421093523', kind: 'spec', fn: 'UTILITY CHILLER' },
+        { key: 'UTILITY_MALL', name: 'UTILITY MALL', gid: '1287323134', kind: 'spec', fn: 'UTILITY MALL' },
+        { key: 'PUTR', name: 'PUTR', gid: '1797900082', kind: 'spec', fn: 'PUTR' },
+        { key: 'GAS', name: 'GAS', gid: '523068206', kind: 'spec', fn: 'GAS' },
+        { key: 'HYDRANT', name: 'HYDRANT', gid: '2090001383', kind: 'spec', fn: 'HYDRANT' }
+      ]
+    },
+    '2027': {
+      id: '1HltVaQsYIsJNC8MG8bwedFEqPFprOzbBzUgWorvUFks',
+      tabs: [
+        { key: 'INSPEKSI', name: 'INSPEKSI', gid: '0', kind: 'inspeksi' },
+        { key: 'COMPLAIN', name: 'COMPLAIN_TEMUAN', gid: '183126687', kind: 'complain' },
+        { key: 'DETAIL', name: 'inspeksi detail', gid: '1482265063', kind: 'detail' },
+        { key: 'UTILITY_CHILLER', name: 'UTILITY CHILLER', gid: '936494585', kind: 'spec', fn: 'UTILITY CHILLER' },
+        { key: 'UTILITY_MALL', name: 'UTILITY MALL', gid: '2138792348', kind: 'spec', fn: 'UTILITY MALL' },
+        { key: 'PUTR', name: 'PUTR', gid: '1139274472', kind: 'spec', fn: 'PUTR' },
+        { key: 'GAS', name: 'GAS', gid: '424629449', kind: 'spec', fn: 'GAS' },
+        { key: 'HYDRANT', name: 'HYDRANT', gid: '1609177935', kind: 'spec', fn: 'HYDRANT' }
+      ]
+    },
+    '2028': {
+      id: '1r9AnaqfelrQ07Bq-pOYsOqe0zFYcUeh39hc2cRst_O4',
+      tabs: [
+        { key: 'INSPEKSI', name: 'INSPEKSI', gid: '0', kind: 'inspeksi' },
+        { key: 'COMPLAIN', name: 'COMPLAIN_TEMUAN', gid: '1176813893', kind: 'complain' },
+        { key: 'DETAIL', name: 'inspeksi detail', gid: '877642364', kind: 'detail' },
+        { key: 'UTILITY_CHILLER', name: 'UTILITY CHILLER', gid: '223452673', kind: 'spec', fn: 'UTILITY CHILLER' },
+        { key: 'UTILITY_MALL', name: 'UTILITY MALL', gid: '547643402', kind: 'spec', fn: 'UTILITY MALL' },
+        { key: 'PUTR', name: 'PUTR', gid: '1409646815', kind: 'spec', fn: 'PUTR' },
+        { key: 'GAS', name: 'GAS', gid: '906800959', kind: 'spec', fn: 'GAS' },
+        { key: 'HYDRANT', name: 'HYDRANT', gid: '465945517', kind: 'spec', fn: 'HYDRANT' }
+      ]
+    }
+  };
+
+  function getArchiveYearSelection() {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY_ARCHIVE_YEAR);
+      if (saved === 'ALL' || saved === 'CURRENT' || ARCHIVE_SHEETS_BY_YEAR[saved]) return saved;
+    } catch (e) {}
+    return 'CURRENT';
+  }
+
+  function setArchiveYearSelection(val) {
+    const v = (val === 'ALL' || ARCHIVE_SHEETS_BY_YEAR[val]) ? val : 'CURRENT';
+    try { localStorage.setItem(STORAGE_KEY_ARCHIVE_YEAR, v); } catch (e) {}
+    return v;
+  }
 
   function getAppsScriptUrl() {
     try {
@@ -336,13 +380,23 @@
     const todayStamp = dayStamp(todayParts.year, todayParts.month, todayParts.day);
     const nowMs = Date.now();
 
+    const selYear = getArchiveYearSelection();
+    const currentYearStr = String(todayParts.year);
+    const targetYears = selYear === 'ALL'
+      ? Object.keys(ARCHIVE_SHEETS_BY_YEAR).sort()
+      : (ARCHIVE_SHEETS_BY_YEAR[selYear]
+          ? [selYear]
+          : [ARCHIVE_SHEETS_BY_YEAR[currentYearStr] ? currentYearStr : '2026']);
+
     const activePromise = Promise.all(SHEET_TABS.map(function (t) { return fetchTabCsv(t, SPREADSHEET_ID); }));
-    const archivePromise = ARCHIVE_SPREADSHEET_ID
-      ? Promise.all(ARCHIVE_TABS.map(function (t) { return fetchTabCsv(t, ARCHIVE_SPREADSHEET_ID); }))
-      : Promise.resolve([]);
+    const archivePromise = Promise.all(targetYears.map(function (yr) {
+      const cfg = ARCHIVE_SHEETS_BY_YEAR[yr];
+      if (!cfg || !cfg.id) return Promise.resolve([]);
+      return Promise.all(cfg.tabs.map(function (t) { return fetchTabCsv(t, cfg.id); }));
+    }));
     const results = await Promise.all([activePromise, archivePromise]);
     const fetchedList = results[0];
-    const archiveList = results[1];
+    const archiveYearGroups = results[1];
 
     const byKey = {};
     let tabsOk = 0;
@@ -351,19 +405,25 @@
       if (!item.error) tabsOk++;
     });
 
-    // Gabungkan data dari Spreadsheet Arsip (jika ada) tanpa merusak data aktif
-    archiveList.forEach(function (arc) {
-      if (arc.error || !arc.rows || !arc.rows.length) return;
-      const act = byKey[arc.tab.key];
-      if (!act || !act.headers || !act.headers.length) {
-        byKey[arc.tab.key] = arc;
-        return;
-      }
-      if (arc.tab.kind === 'spec') {
-        act.rows = arc.rows.concat(act.rows);
-      } else {
-        act.rows = act.rows.concat(arc.rows);
-      }
+    // Gabungkan data dari Spreadsheet Arsip sesuai tahun pilihan
+    const arcSpecRows = {};
+    archiveYearGroups.forEach(function (archiveList) {
+      archiveList.forEach(function (arc) {
+        if (arc.error || !arc.rows || !arc.rows.length) return;
+        const act = byKey[arc.tab.key];
+        if (!act || !act.headers || !act.headers.length) {
+          byKey[arc.tab.key] = { tab: arc.tab, headers: arc.headers, rows: arc.rows.slice() };
+          return;
+        }
+        if (arc.tab.kind === 'spec') {
+          arcSpecRows[arc.tab.key] = (arcSpecRows[arc.tab.key] || []).concat(arc.rows);
+        } else {
+          act.rows = act.rows.concat(arc.rows);
+        }
+      });
+    });
+    Object.keys(arcSpecRows).forEach(function (k) {
+      if (byKey[k]) byKey[k].rows = arcSpecRows[k].concat(byKey[k].rows);
     });
 
     if (tabsOk === 0) {
@@ -879,10 +939,58 @@
     }
   }
 
+  function mountArchiveYearSelector() {
+    if (typeof document === 'undefined') return;
+    if (document.getElementById('archiveYearSelect')) return;
+    const syncBtn = document.getElementById('btnSyncNow') || document.getElementById('btnSyncLive');
+    if (!syncBtn || !syncBtn.parentElement) return;
+
+    const sel = document.createElement('select');
+    sel.id = 'archiveYearSelect';
+    sel.className = 'sync-pill';
+    sel.title = 'Pilih tahun arsip spreadsheet yang dimuat bersama data aktif';
+    sel.style.cursor = 'pointer';
+    sel.style.outline = 'none';
+    sel.style.fontFamily = 'inherit';
+
+    const opts = [
+      { value: 'CURRENT', label: 'Arsip: Tahun Berjalan' },
+      { value: '2026', label: 'Arsip: 2026' },
+      { value: '2027', label: 'Arsip: 2027' },
+      { value: '2028', label: 'Arsip: 2028' },
+      { value: 'ALL', label: 'Arsip: Semua (2026–2028)' }
+    ];
+    opts.forEach(function (o) {
+      const opt = document.createElement('option');
+      opt.value = o.value;
+      opt.textContent = o.label;
+      sel.appendChild(opt);
+    });
+    sel.value = getArchiveYearSelection();
+
+    sel.addEventListener('change', function () {
+      setArchiveYearSelection(this.value);
+      const btn = document.getElementById('btnSyncNow') || document.getElementById('btnSyncLive');
+      if (btn) btn.click();
+    });
+
+    syncBtn.parentElement.insertBefore(sel, syncBtn);
+  }
+
+  if (typeof document !== 'undefined') {
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', mountArchiveYearSelector);
+    } else {
+      setTimeout(mountArchiveYearSelector, 0);
+    }
+  }
+
   global.NipahDirectClient = {
     SPREADSHEET_ID: SPREADSHEET_ID,
     getAppsScriptUrl: getAppsScriptUrl,
     setAppsScriptUrl: setAppsScriptUrl,
+    getArchiveYearSelection: getArchiveYearSelection,
+    setArchiveYearSelection: setArchiveYearSelection,
     fetchLiveDashboardDirect: fetchLiveDashboardDirect,
     postAppsScriptDirect: postAppsScriptDirect
   };
