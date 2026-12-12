@@ -491,7 +491,7 @@
 
     .filter-grid {
       display: grid;
-      grid-template-columns: repeat(6, minmax(0, 1fr));
+      grid-template-columns: repeat(7, minmax(0, 1fr));
       gap: 10px;
     }
 
@@ -1297,7 +1297,7 @@
 
           <div class="profile-chip">
             <div class="profile-info">
-              <div class="profile-name">CHIEF ENGINEERING</div>
+              <div class="profile-name">ADMIN ENGINEERING</div>
               <div class="profile-tz">Asia/Makassar • WITA</div>
             </div>
             <div class="avatar-ne">NE</div>
@@ -1343,6 +1343,25 @@
                 </button>
                 <input type="date" id="nativeEnd" class="hidden-native-date" onchange="onNativeDatePicked('end')" />
               </div>
+            </div>
+
+            <div class="field-group">
+              <label class="field-label" for="filterMonth">Bulan</label>
+              <select id="filterMonth" class="select-ctrl" onchange="onMonthFilterChange()">
+                <option value="">Semua Bulan</option>
+                <option value="01">Januari</option>
+                <option value="02">Februari</option>
+                <option value="03">Maret</option>
+                <option value="04">April</option>
+                <option value="05">Mei</option>
+                <option value="06">Juni</option>
+                <option value="07">Juli</option>
+                <option value="08">Agustus</option>
+                <option value="09">September</option>
+                <option value="10">Oktober</option>
+                <option value="11">November</option>
+                <option value="12">Desember</option>
+              </select>
             </div>
 
             <div class="field-group">
@@ -2255,6 +2274,7 @@
       const nativeEl = document.getElementById(which === 'start' ? 'nativeStart' : 'nativeEnd');
       const textEl = document.getElementById(which === 'start' ? 'filterStart' : 'filterEnd');
       textEl.value = isoToDmy(nativeEl.value);
+      const mEl = document.getElementById('filterMonth'); if (mEl) mEl.value = '';
       setQuickRangeButtonState('');
       applyFilters();
     }
@@ -2268,6 +2288,7 @@
         showToast('Gunakan format tanggal dd/mm/yyyy (contoh: 09/12/2026)', 'error');
         return;
       }
+      const mEl = document.getElementById('filterMonth'); if (mEl) mEl.value = '';
       setQuickRangeButtonState('');
       applyFilters();
     }
@@ -2281,6 +2302,7 @@
 
     function setQuickRange(rangeKey) {
       setQuickRangeButtonState(rangeKey);
+      const mEl = document.getElementById('filterMonth'); if (mEl) mEl.value = '';
       const todayIso = (STATE.raw && STATE.raw.meta && STATE.raw.meta.todayIso) || new Date().toISOString().slice(0, 10);
       const parts = todayIso.split('-').map(Number);
       const todayUtc = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
@@ -2312,11 +2334,24 @@
       document.getElementById('filterEnd').value = '';
       document.getElementById('nativeStart').value = '';
       document.getElementById('nativeEnd').value = '';
+      const mEl = document.getElementById('filterMonth'); if (mEl) mEl.value = '';
       document.getElementById('filterShift').value = '';
       STATE.focusedStaff = ''; document.getElementById('filterStaff').value = '';
       document.getElementById('filterFungsi').value = '';
       document.getElementById('filterSearch').value = '';
       setQuickRangeButtonState('all');
+      applyFilters();
+    }
+
+    function onMonthFilterChange() {
+      const mEl = document.getElementById('filterMonth');
+      if (mEl && mEl.value) {
+        document.getElementById('filterStart').value = '';
+        document.getElementById('filterEnd').value = '';
+        document.getElementById('nativeStart').value = '';
+        document.getElementById('nativeEnd').value = '';
+        setQuickRangeButtonState('all');
+      }
       applyFilters();
     }
 
@@ -2391,9 +2426,11 @@
     }
 
     function getActiveFilters() {
+      const mEl = document.getElementById('filterMonth');
       return {
         startIso: dmyToIso(document.getElementById('filterStart').value),
         endIso: dmyToIso(document.getElementById('filterEnd').value),
+        month: mEl ? mEl.value : '',
         shift: document.getElementById('filterShift').value,
         staff: document.getElementById('filterStaff').value,
         fungsi: document.getElementById('filterFungsi').value,
@@ -2406,6 +2443,9 @@
       if (f.startIso && !rec.dateIso) return false;
       if (f.endIso && rec.dateIso && rec.dateIso > f.endIso) return false;
       if (f.endIso && !rec.dateIso) return false;
+      if (f.month) {
+        if (!rec.dateIso || rec.dateIso.slice(5, 7) !== f.month) return false;
+      }
       if (f.shift && rec.shift !== f.shift) return false;
       if (f.staff && !(rec.staffList || []).includes(f.staff)) return false;
       if (f.fungsi && rec.fungsi !== f.fungsi) return false;
