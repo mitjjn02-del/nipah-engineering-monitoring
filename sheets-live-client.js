@@ -333,7 +333,7 @@
     if (!str || str === '-') return { percent: null, rawText: '' };
     const numMatch = str.replace(',', '.').match(/(\d+(?:\.\d+)?)/);
     if (numMatch) {
-      const num = parseFloat(numMatch[1]);
+      let num = parseFloat(numMatch[1]); if (!isNaN(num) && str.indexOf('%') === -1 && num > 0 && num <= 1) num = num * 100;
       if (!isNaN(num)) return { percent: Math.max(0, Math.min(100, Math.round(num * 10) / 10)), rawText: str };
     }
     const up = str.toUpperCase();
@@ -892,11 +892,11 @@
       const ev = gensetFuelEvents[i];
       if (!day && ev.fuelDaily) {
         const p = parsePercentValue(ev.fuelDaily);
-        day = { key: 'genset_harian', label: 'BBM Harian Genset', source: 'GENSET', percent: p.percent, displayValue: ev.fuelDaily, updatedAt: ev.dateDisplay || '-', unitCode: ev.unit || ev.id, thresholdWarn: 60, thresholdCrit: 40 };
+        day = { key: 'genset_harian', label: 'BBM Harian Genset', source: 'GENSET', percent: p.percent, displayValue: p.percent !== null ? (String(p.percent).replace('.', ',') + '%') : ev.fuelDaily, updatedAt: ev.dateDisplay || '-', unitCode: ev.unit || ev.id, thresholdWarn: 60, thresholdCrit: 40 };
       }
       if (!mon && ev.fuelMonthly) {
         const p = parsePercentValue(ev.fuelMonthly);
-        mon = { key: 'genset_bulanan', label: 'BBM Bulanan Genset', source: 'GENSET', percent: p.percent, displayValue: ev.fuelMonthly, updatedAt: ev.dateDisplay || '-', unitCode: ev.unit || ev.id, thresholdWarn: 60, thresholdCrit: 40 };
+        mon = { key: 'genset_bulanan', label: 'BBM Bulanan Genset', source: 'GENSET', percent: p.percent, displayValue: p.percent !== null ? (String(p.percent).replace('.', ',') + '%') : ev.fuelMonthly, updatedAt: ev.dateDisplay || '-', unitCode: ev.unit || ev.id, thresholdWarn: 60, thresholdCrit: 40 };
       }
       if (day && mon) break;
     }
