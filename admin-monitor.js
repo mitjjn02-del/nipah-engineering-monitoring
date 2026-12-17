@@ -950,6 +950,48 @@
     };
   }
 
+  function mapSesiToShift(sesi) {
+    const s = String(sesi || '').trim().toLowerCase();
+    if (s.indexOf('pagi') !== -1) return 'SHIFT 1';
+    if (s.indexOf('sore') !== -1) return 'SHIFT 2';
+    if (s.indexOf('malam') !== -1) return 'SHIFT 3';
+    return '';
+  }
+
+  function getShiftStaffOnDate(dateIso, targetShift) {
+    const absen = ADMIN_STATE.absenData;
+    if (!absen || !absen.rows || !absen.rows.length || !dateIso || !targetShift) {
+      return { hasAbsen: false, sameMonth: false, shift: targetShift || '-', acStaff: [], otherStaff: [], allStaff: [] };
+    }
+    const y = Number(dateIso.slice(0, 4));
+    const m = Number(dateIso.slice(5, 7));
+    const d = Number(dateIso.slice(8, 10));
+    if (y !== Number(absen.year) || m !== Number(absen.month)) {
+      return { hasAbsen: true, sameMonth: false, shift: targetShift, acStaff: [], otherStaff: [], allStaff: [] };
+    }
+
+    const acStaff = [];
+    const otherStaff = [];
+    absen.rows.forEach(function (st) {
+      const jb = String(st.jobdesc || '').toUpperCase();
+      if (ADMIN_STATE.excludeNonTech && (jb === 'SPV' || jb === 'PKL')) return;
+      const sh = st.shifts[String(d)] || 'OFF';
+      if (sh === targetShift) {
+        if (jb === 'AC') acStaff.push(st.name);
+        else otherStaff.push(st.name + (jb && jb !== '-' ? ' (' + jb + ')' : ''));
+      }
+    });
+
+    return {
+      hasAbsen: true,
+      sameMonth: true,
+      shift: targetShift,
+      acStaff: acStaff,
+      otherStaff: otherStaff,
+      allStaff: acStaff.concat(otherStaff)
+    };
+  }
+
   function evaluateFcuSchedule() {
     const fcu = ADMIN_STATE.fcuData;
     const raw = getLiveRaw();
@@ -1012,8 +1054,13 @@
         upcomingCount++;
       }
 
+      const targetShift = mapSesiToShift(sched.sesi);
+      const dutyInfo = getShiftStaffOnDate(sched.dateIso, targetShift);
+
       return Object.assign({}, sched, {
         status: status,
+        targetShift: targetShift,
+        dutyInfo: dutyInfo,
         matchedCount: matched.length,
         matchedIds: matched.map(function (m) { return m.id; }),
         matchedDates: Array.from(new Set(matched.map(function (m) { return m.dateDisplay; }))),
@@ -1105,17 +1152,37 @@
     const todayDmy = isoToDmy(getTodayWitaIso());
 
     if (singleRow) {
+      const dInfo = singleRow.dutyInfo;
+      let staffLines = '';
+      if (dInfo && dInfo.sameMonth && dInfo.allStaff.length) {
+        staffLines = '\n👷 *Staf Piket (' + dInfo.shift + '):*';
+        if (dInfo.acStaff.length) staffLines += '\n• PIC AC: *' + dInfo.acStaff.join(', ') + '*';
+        if (dInfo.otherStaff.length) staffLines += '\n• Tim Shift: ' + dInfo.otherStaff.join(', ');
+      } else if (singleRow.targetShift) {
+        staffLines = '\n👷 *Shift Jadwal:* ' + singleRow.targetShift;
+      }
       return '❄️ *PENGINGAT JADWAL PM AC FCU*\n' +
         'Tenant: *' + singleRow.tenant + '* (' + singleRow.jumlahUnit + ' Unit, ' + singleRow.lantai + ' / ' + singleRow.gedung + ', ' + singleRow.jenisFcu + ')\n' +
-        'Jadwal: *' + singleRow.dateDisplay + '* (' + singleRow.sesi + ' ' + singleRow.jam + ')\n' +
+        'Jadwal: *' + singleRow.dateDisplay + '* (' + singleRow.sesi + ' ' + singleRow.jam + ')' +
+        staffLines + '\n' +
         'Status di AppSheet: *BELUM TERINPUT (PM AC)*\n' +
-        'Mohon tim AC segera melaksanakan / menginput laporan PM AC ke AppSheet. Terima kasih 🙏';
+        'Mohon tim bertugas segera melaksanakan / menginput laporan PM AC ke AppSheet. Terima kasih 🙏';
     }
 
     const todayList = sum.rows.filter(function (r) { return r.status === 'TODAY'; });
     const overdueList = sum.rows.filter(function (r) { return r.status === 'OVERDUE'; });
     if (!todayList.length && !overdueList.length) {
       return '✅ Seluruh jadwal PM AC FCU s/d *' + todayDmy + '* sudah terinput di AppSheet!';
+    }
+
+    function fmtDutyShort(r) {
+      const d = r.dutyInfo;
+      if (d && d.sameMonth && d.allStaff.length) {
+        const pic = d.acStaff.length ? ('PIC AC: ' + d.acStaff.join(', ')) : '';
+        const team = d.otherStaff.length ? ('Tim: ' + d.otherStaff.map(function (s) { return s.replace(/\s*\([^)]*\)$/, ''); }).join(', ')) : '';
+        return ' | *' + d.shift + '* (' + [pic, team].filter(Boolean).join(' • ') + ')';
+      }
+      return r.targetShift ? (' | *' + r.targetShift + '*') : '';
     }
 
     const lines = [
@@ -1127,19 +1194,19 @@
     if (todayList.length) {
       lines.push('⏰ *JADWAL HARI INI (' + todayList.length + '):*');
       todayList.forEach(function (r, i) {
-        lines.push((i + 1) + '. *' + r.tenant + '* — ' + r.sesi + ' (' + r.jam + ') | ' + r.jumlahUnit + ' Unit • ' + r.lantai + '/' + r.gedung);
+        lines.push((i + 1) + '. *' + r.tenant + '* — ' + r.sesi + ' (' + r.jam + ') | ' + r.jumlahUnit + ' Unit • ' + r.lantai + '/' + r.gedung + fmtDutyShort(r));
       });
       lines.push('');
     }
     if (overdueList.length) {
       lines.push('🔴 *TERLEWAT / BELUM INPUT (' + overdueList.length + '):*');
       overdueList.slice(0, 25).forEach(function (r, i) {
-        lines.push((i + 1) + '. *[' + r.dateDisplay + '] ' + r.tenant + '* — ' + r.jumlahUnit + ' Unit • ' + r.lantai + '/' + r.gedung);
+        lines.push((i + 1) + '. *[' + r.dateDisplay + '] ' + r.tenant + '* — ' + r.jumlahUnit + ' Unit • ' + r.lantai + '/' + r.gedung + fmtDutyShort(r));
       });
       if (overdueList.length > 25) lines.push('... dan ' + (overdueList.length - 25) + ' jadwal lainnya.');
       lines.push('');
     }
-    lines.push('Mohon tim AC segera menindaklanjuti dan menginput PM AC ke AppSheet. Terima kasih 🙏');
+    lines.push('Mohon staf piket terkait segera menindaklanjuti dan menginput PM AC ke AppSheet. Terima kasih 🙏');
     return lines.join('\n');
   }
 
@@ -1649,7 +1716,7 @@
       '</div>' +
       '<div class="admin-table-wrap">' +
         '<table class="admin-tbl">' +
-          '<thead><tr><th>No</th><th>Tanggal</th><th>Sesi &amp; Jam</th><th>Tenant</th><th>Unit / Lokasi</th><th>Jenis</th><th>Match AppSheet (PM AC)</th><th>Status</th><th>Aksi</th></tr></thead>' +
+          '<thead><tr><th>No</th><th>Tanggal</th><th>Sesi &amp; Jam</th><th>Tenant</th><th>Unit / Lokasi</th><th>Staf Piket (Sesuai Shift Absen)</th><th>Match AppSheet (PM AC)</th><th>Status</th><th>Aksi</th></tr></thead>' +
           '<tbody>' +
             (shownRows.length === 0
               ? '<tr><td colspan="9" style="text-align:center;padding:24px;color:#64748B;">Tidak ada jadwal FCU pada filter ini.</td></tr>'
@@ -1662,6 +1729,22 @@
                     : (r.status === 'OVERDUE'
                       ? '<span class="admin-badge ab-red">🔴 TERLEWAT</span>'
                       : '<span class="admin-badge ab-slate">🗓 MENDATANG</span>'));
+                const d = r.dutyInfo;
+                let dutyHtml = '';
+                if (d && d.sameMonth && d.allStaff.length) {
+                  const shBadgeCls = d.shift === 'SHIFT 1' ? 'ab-blue' : (d.shift === 'SHIFT 2' ? 'ab-amber' : 'ab-slate');
+                  const picHtml = d.acStaff.length
+                    ? ('<div style="margin-top:3px;font-weight:700;color:#B91C1C;font-size:11.5px;">⭐ PIC AC: ' + escHtml(d.acStaff.join(', ')) + '</div>')
+                    : '';
+                  const teamHtml = d.otherStaff.length
+                    ? ('<div style="margin-top:2px;font-size:11px;color:#475569;line-height:1.35;">Tim: ' + escHtml(d.otherStaff.join(', ')) + '</div>')
+                    : '';
+                  dutyHtml = '<span class="admin-badge ' + shBadgeCls + '">' + escHtml(d.shift) + '</span>' + picHtml + teamHtml;
+                } else if (d && !d.hasAbsen) {
+                  dutyHtml = '<span class="admin-badge ab-slate">' + escHtml(r.targetShift || '-') + '</span><div style="font-size:10.5px;color:#94A3B8;margin-top:2px;">Upload Absen dulu</div>';
+                } else {
+                  dutyHtml = '<span class="admin-badge ab-slate">' + escHtml(r.targetShift || '-') + '</span><div style="font-size:10.5px;color:#94A3B8;margin-top:2px;">Beda bulan absen</div>';
+                }
                 const matchTxt = r.matchedCount > 0
                   ? ('<strong style="color:#15803D;">' + escHtml(r.matchedIds.join(', ')) + '</strong><br><span style="font-size:11px;color:#64748B;">' + escHtml(r.matchedDates.join(', ')) + (r.matchedStaff.length ? ' • ' + escHtml(r.matchedStaff.slice(0, 2).join(', ')) : '') + '</span>')
                   : '<span style="color:#94A3B8;">Belum ada input PM AC</span>';
@@ -1672,9 +1755,9 @@
                   '<td>' + r.no + '</td>' +
                   '<td style="white-space:nowrap;"><strong>' + escHtml(r.dateDisplay) + '</strong></td>' +
                   '<td style="white-space:nowrap;font-size:11.5px;">' + escHtml(r.sesi) + '<br><span style="color:#64748B;">' + escHtml(r.jam) + '</span></td>' +
-                  '<td><strong>' + escHtml(r.tenant) + '</strong></td>' +
-                  '<td style="white-space:nowrap;">' + r.jumlahUnit + ' Unit • ' + escHtml(r.lantai) + ' / ' + escHtml(r.gedung) + '</td>' +
-                  '<td style="white-space:nowrap;">' + escHtml(r.jenisFcu) + '</td>' +
+                  '<td><strong>' + escHtml(r.tenant) + '</strong><div style="font-size:11px;color:#64748B;">' + escHtml(r.jenisFcu) + '</div></td>' +
+                  '<td style="white-space:nowrap;">' + r.jumlahUnit + ' Unit<br><span style="font-size:11px;color:#64748B;">' + escHtml(r.lantai) + ' / ' + escHtml(r.gedung) + '</span></td>' +
+                  '<td style="min-width:190px;">' + dutyHtml + '</td>' +
                   '<td>' + matchTxt + '</td>' +
                   '<td>' + badge + '</td>' +
                   '<td>' + btn + '</td>' +
