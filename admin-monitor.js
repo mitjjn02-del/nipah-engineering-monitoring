@@ -187,9 +187,20 @@
     return String(s || '')
       .toLowerCase()
       .replace(/\btenant\b/g, ' ')
+      .replace(/\blantai\b/g, ' lt ')
+      .replace(/\b(\d+)(st|nd|rd|th)\b/g, '$1')
       .replace(/[^a-z0-9\s]/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
+  }
+
+  function phoneticTenantKey(noSpaceStr) {
+    return String(noSpaceStr || '')
+      .replace(/ph/g, 'f')
+      .replace(/sh/g, 's')
+      .replace(/z/g, 's')
+      .replace(/q/g, 'g')
+      .replace(/(.)\1+/g, '$1');
   }
 
   function extractTenantAliases(rawTenant) {
@@ -248,26 +259,57 @@
     return dp[n];
   }
 
-  function tenantMatchesText(schedAliases, inspUnitText) {
-    const target = normTenant(inspUnitText);
-    if (!target || target.length < 2) return false;
-    const targetNoSpace = target.replace(/\s+/g, '');
+  function tenantMatchesText(schedAliases, inspUnit, inspLokasi, inspCatatan) {
+    const unitRaw = String(inspUnit || '').trim();
+    const unitClean = normTenant(unitRaw);
+    const unitNoSpace = unitClean.replace(/\s+/g, '');
+    const combinedClean = normTenant(unitRaw + ' ' + String(inspLokasi || '') + ' ' + String(inspCatatan || ''));
+    const combinedNoSpace = combinedClean.replace(/\s+/g, '');
+    if (!combinedNoSpace || combinedNoSpace.length < 2) return false;
+
+    // Pecah multi-tenant pada kolom Unit (mis. "Excelso dan timur resto", "HAVA/Huawei")
+    const unitParts = unitRaw
+      .split(/\s*(?:\/|,|\bdan\b)\s*/i)
+      .map(normTenant)
+      .filter(function (p) { return p.length >= 2; });
+    if (unitClean && unitParts.indexOf(unitClean) === -1) unitParts.unshift(unitClean);
 
     for (let i = 0; i < schedAliases.length; i++) {
       const al = schedAliases[i];
       if (!al || al.length < 2) continue;
       const alNoSpace = al.replace(/\s+/g, '');
+      const alPhon = phoneticTenantKey(alNoSpace);
 
-      if (target === al || targetNoSpace === alNoSpace) return true;
-      if (alNoSpace.length >= 4 && (targetNoSpace.indexOf(alNoSpace) !== -1 || alNoSpace.indexOf(targetNoSpace) !== -1)) {
-        if (targetNoSpace.length >= 4) return true;
+      // 1. Exact match atau word-boundary match pada kolom Unit (menangkap nama pendek seperti C&F, H&M, Gosh, Fore, KBS)
+      const escTokens = al.split(/\s+/).map(function (t) { return t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); });
+      const wbRegex = new RegExp('(?:^|\\s)' + escTokens.join('\\s*') + '(?:$|\\s)', 'i');
+      if (unitClean && (unitClean === al || unitNoSpace === alNoSpace || wbRegex.test(unitClean))) return true;
+      if (wbRegex.test(combinedClean)) return true;
+
+      // 2. Cek setiap bagian Unit (untuk input gabungan seperti "Excelso dan timur resto" / "HAVA/Huawei")
+      for (let p = 0; p < unitParts.length; p++) {
+        const up = unitParts[p];
+        const upNoSpace = up.replace(/\s+/g, '');
+        if (up === al || upNoSpace === alNoSpace) return true;
+        if (alNoSpace.length >= 4 && upNoSpace.length >= 4 &&
+          (upNoSpace.indexOf(alNoSpace) !== -1 || alNoSpace.indexOf(upNoSpace) !== -1)) {
+          return true;
+        }
+        // Phonetic + Fuzzy Levenshtein (mis. ME GALERRY <-> ME Gallery, Quardian <-> Guardian, Eraphone <-> Erafone, Oh shome <-> OH Some)
+        const upPhon = phoneticTenantKey(upNoSpace);
+        if (alPhon.length >= 4 && upPhon === alPhon) return true;
+        const maxLen = Math.max(alNoSpace.length, upNoSpace.length);
+        if (maxLen >= 4 && Math.abs(alNoSpace.length - upNoSpace.length) <= 3) {
+          const dist = levenshtein(alNoSpace, upNoSpace);
+          if ((1 - dist / maxLen) >= 0.74) return true;
+          const distPhon = levenshtein(alPhon, upPhon);
+          const maxPhon = Math.max(alPhon.length, upPhon.length);
+          if (maxPhon >= 4 && (1 - distPhon / maxPhon) >= 0.78) return true;
+        }
       }
-      // Fuzzy Levenshtein untuk typo kecil (mis. "me galerry" vs "me gallery", "everberst" vs "everbest")
-      const maxLen = Math.max(alNoSpace.length, targetNoSpace.length);
-      if (maxLen >= 5) {
-        const dist = levenshtein(alNoSpace, targetNoSpace);
-        if ((1 - dist / maxLen) >= 0.78) return true;
-      }
+
+      // 3. Substring fallback untuk nama panjang >= 5 huruf di gabungan Unit + Lokasi + Catatan
+      if (alNoSpace.length >= 5 && combinedNoSpace.indexOf(alNoSpace) !== -1) return true;
     }
     return false;
   }
@@ -952,7 +994,7 @@
         // untuk tenant 1x sebulan, cocokkan di bulan yang sama (atau ±3 hari).
         const dateOk = isMultiScheduleTenant ? (diff <= 3) : (insp.dateIso.indexOf(ymPrefix) === 0 || diff <= 3);
         if (!dateOk) return false;
-        return tenantMatchesText(aliases, (insp.unit || '') + ' ' + (insp.lokasi || '') + ' ' + (insp.catatan || ''));
+        return tenantMatchesText(aliases, insp.unit, insp.lokasi, insp.catatan);
       });
 
       let status = 'UPCOMING';
