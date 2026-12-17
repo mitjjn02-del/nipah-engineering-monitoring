@@ -30,6 +30,7 @@
     activeTab: 'ABSEN',
     selectedDateIso: '',
     fcuFilter: 'PENDING', // PENDING (Hari Ini + Terlewat), TODAY, OVERDUE, DONE, UPCOMING, ALL
+    complainFilter: 'OPEN', // OPEN | ALL
     excludeNonTech: true,
     absenData: null,
     fcuData: null,
@@ -2026,20 +2027,28 @@
 
   function renderAdminDoneComplainTabHtml() {
     const raw = getLiveRaw();
-    const openList = ((raw && raw.complains) || []).filter(function (c) { return !c.isDone; })
+    const allList = ((raw && raw.complains) || []).slice()
+      .sort(function (a, b) { return String(b.dateIso || '').localeCompare(String(a.dateIso || '')); });
+    const openList = allList.filter(function (c) { return !c.isDone; })
       .sort(function (a, b) { return String(a.dateIso || '').localeCompare(String(b.dateIso || '')); });
+    const filterMode = ADMIN_STATE.complainFilter || 'OPEN';
+    const rows = filterMode === 'ALL' ? allList : openList;
 
     let html =
       '<div class="admin-card">' +
         '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">' +
           '<div>' +
-            '<div style="font-size:14.5px;font-weight:800;color:#0F172A;">✅ Selesaikan (DONE-kan) Complain Langsung dari Web</div>' +
-            '<div style="font-size:12px;color:#64748B;">Klik <strong>Tandai DONE</strong> untuk langsung memperbarui status ke <strong>DONE</strong> di sheet <strong>COMPLAIN_TEMUAN</strong> &amp; <strong>INSPEKSI</strong>.</div>' +
+            '<div style="font-size:14.5px;font-weight:800;color:#0F172A;">✅ Kelola &amp; Selesaikan Complain (Format AppSheet &amp; COMPLAIN_TEMUAN)</div>' +
+            '<div style="font-size:12px;color:#64748B;">Semua kolom disamakan dengan AppSheet (<strong>ID WO Sebelumnya, Nama Staff, Shift, Jenis Complain, Serah Terima</strong>). Klik <strong>✅ DONE</strong> untuk selesai cepat, <strong>🔁 Lanjut</strong> untuk buat tiket lanjutan shift baru, atau <strong>✏️ Edit</strong> untuk ubah semua kolom termasuk Nama Staff.</div>' +
           '</div>' +
-          '<span class="admin-badge ab-red">' + openList.length + ' Complain Belum Done</span>' +
+          '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">' +
+            '<button type="button" class="btn-primary admin-btn-sm" onclick="openComplainModal(\'\', \'create\')">➕ Input Complain Baru</button>' +
+            '<button type="button" class="' + (filterMode === 'OPEN' ? 'btn-primary' : 'btn-outline') + ' admin-btn-sm" onclick="window.NipahAdmin.setComplainFilter(\'OPEN\')">Belum Done (' + openList.length + ')</button>' +
+            '<button type="button" class="' + (filterMode === 'ALL' ? 'btn-primary' : 'btn-outline') + ' admin-btn-sm" onclick="window.NipahAdmin.setComplainFilter(\'ALL\')">Semua (' + allList.length + ')</button>' +
+          '</div>' +
         '</div>';
 
-    if (!openList.length) {
+    if (!rows.length) {
       html += '<div style="text-align:center;padding:28px;color:#15803D;font-weight:700;">🎉 Semua Complain sudah berstatus DONE!</div></div>';
       return html;
     }
@@ -2047,21 +2056,51 @@
     html +=
       '<div class="admin-table-wrap">' +
         '<table class="admin-tbl">' +
-          '<thead><tr><th>Tanggal</th><th>ID</th><th>Fungsi</th><th>Lokasi &amp; Temuan</th><th>Alasan / Catatan</th><th>Tindakan Penyelesaian</th><th>Aksi</th></tr></thead>' +
+          '<thead><tr>' +
+            '<th>ID Complain</th><th>ID WO Sebelumnya</th><th>Tanggal</th><th>Shift</th><th>Nama Staff</th>' +
+            '<th>Jenis Aktivitas</th><th>Lokasi / Tenant</th><th>Lantai / Gedung</th><th>Jam Mulai</th>' +
+            '<th>Temuan / Complain</th><th>Jenis Complain</th><th>Status</th><th>Alasan Belum Done</th>' +
+            '<th>Serah Terima Shift</th><th>Catatan Serah Terima</th><th>Jam Selesai</th><th>Tindakan Penyelesaian</th><th>Aksi</th>' +
+          '</tr></thead>' +
           '<tbody>' +
-            openList.map(function (c) {
+            rows.map(function (c) {
               const safeId = escHtml(c.id);
               const inpId = 'admDoneTind_' + c.id.replace(/[^a-zA-Z0-9]/g, '_');
-              return '<tr class="row-miss">' +
+              const isOpen = !c.isDone;
+              const woBadge = c.isHandover
+                ? '<span class="admin-badge ab-blue" style="font-family:JetBrains Mono,monospace;">' + escHtml(c.woSebelumnya) + '</span>'
+                : '<span style="color:#94A3B8;">-</span>';
+              const jcBadge = String(c.jenisComplain || '').toUpperCase().includes('EKS')
+                ? '<span class="admin-badge ab-amber">EKSTERNAL</span>'
+                : '<span class="admin-badge ab-slate">' + escHtml(c.jenisComplain || 'INTERNAL') + '</span>';
+              const stBadge = isOpen
+                ? '<span class="admin-badge ab-red">BELUM DONE</span>'
+                : '<span class="admin-badge ab-green">' + escHtml(c.status || 'DONE') + '</span>';
+              const tindCell = isOpen
+                ? '<input id="' + inpId + '" type="text" value="' + escHtml(c.tindakan || '') + '" placeholder="Ketik tindakan selesai..." style="width:100%;min-width:150px;padding:5px 8px;border:1px solid #CBD5E1;border-radius:7px;font-size:12px;" />'
+                : '<span style="font-size:12px;color:#334155;">' + escHtml(c.tindakan || '-') + '</span>';
+              return '<tr class="' + (isOpen ? 'row-miss' : '') + '">' +
+                '<td style="white-space:nowrap;"><strong style="font-family:JetBrains Mono,monospace;">' + safeId + '</strong></td>' +
+                '<td style="white-space:nowrap;">' + woBadge + '</td>' +
                 '<td style="white-space:nowrap;"><strong>' + escHtml(c.dateDisplay || '-') + '</strong></td>' +
-                '<td style="white-space:nowrap;"><strong>' + safeId + '</strong></td>' +
-                '<td><span class="admin-badge ab-blue">' + escHtml(c.fungsi || '-') + '</span></td>' +
-                '<td style="min-width:200px;"><strong>' + escHtml(c.lokasi || '-') + '</strong> (' + escHtml(c.lantai || '-') + ')<div style="font-size:11.5px;color:#334155;">' + escHtml(c.temuan || '-') + '</div></td>' +
-                '<td style="font-size:11.5px;color:#64748B;max-width:190px;">' + escHtml(c.alasanBelumDone || c.catatanSerahTerima || '-') + '</td>' +
-                '<td style="min-width:170px;"><input id="' + inpId + '" type="text" value="' + escHtml(c.tindakan || '') + '" placeholder="Ketik tindakan selesai..." style="width:100%;padding:5px 8px;border:1px solid #CBD5E1;border-radius:7px;font-size:12px;" /></td>' +
+                '<td style="white-space:nowrap;">' + escHtml(c.shift || '-') + '</td>' +
+                '<td style="min-width:135px;"><strong>' + escHtml(c.staffDisplay || '-') + '</strong></td>' +
+                '<td style="white-space:nowrap;"><span class="admin-badge ab-blue">' + escHtml(c.fungsi || '-') + '</span></td>' +
+                '<td style="min-width:115px;">' + escHtml(c.lokasi || '-') + '</td>' +
+                '<td style="white-space:nowrap;">' + escHtml(c.lantai || '-') + '</td>' +
+                '<td style="white-space:nowrap;">' + escHtml(c.jamMulai || '-') + '</td>' +
+                '<td style="min-width:170px;max-width:230px;font-size:12px;color:#0F172A;">' + escHtml(c.temuan || '-') + '</td>' +
+                '<td style="white-space:nowrap;">' + jcBadge + '</td>' +
+                '<td style="white-space:nowrap;">' + stBadge + '</td>' +
+                '<td style="font-size:11.5px;color:#64748B;min-width:130px;max-width:190px;">' + escHtml(c.alasanBelumDone || '-') + '</td>' +
+                '<td style="white-space:nowrap;">' + escHtml(c.serahTerimaShift || '-') + '</td>' +
+                '<td style="font-size:11.5px;color:#64748B;min-width:130px;max-width:190px;">' + escHtml(c.catatanSerahTerima || '-') + '</td>' +
+                '<td style="white-space:nowrap;">' + escHtml(c.jamSelesai || '-') + '</td>' +
+                '<td style="min-width:165px;">' + tindCell + '</td>' +
                 '<td style="white-space:nowrap;">' +
-                  '<button type="button" class="admin-btn-wa admin-btn-sm" onclick="window.NipahAdmin.quickDoneComplain(\'' + safeId + '\',\'' + inpId + '\')">✅ DONE</button> ' +
-                  '<button type="button" class="btn-outline admin-btn-sm" onclick="openComplainModal(\'' + safeId + '\')">✏️</button>' +
+                  (isOpen ? '<button type="button" class="admin-btn-wa admin-btn-sm" onclick="window.NipahAdmin.quickDoneComplain(\'' + safeId + '\',\'' + inpId + '\')">✅ DONE</button> ' : '') +
+                  (isOpen ? '<button type="button" class="btn-outline admin-btn-sm" title="Buat tiket Lanjutan Shift (ID Baru)" onclick="openComplainModal(\'' + safeId + '\', \'continue\')">🔁 Lanjut</button> ' : '') +
+                  '<button type="button" class="btn-outline admin-btn-sm" title="Edit semua kolom AppSheet" onclick="openComplainModal(\'' + safeId + '\', \'edit\')">✏️ Edit</button>' +
                 '</td>' +
               '</tr>';
             }).join('') +
@@ -2212,6 +2251,7 @@
   // ==========================================================================
 
   global.NipahAdmin = {
+    isUnlocked: function () { return !!ADMIN_STATE.unlocked; },
     openAuthModal: openAuthModal,
     closeAuthModal: closeAuthModal,
     submitPin: submitPin,
@@ -2220,6 +2260,10 @@
     refresh: refreshAdminViews,
     setTab: function (tab) {
       ADMIN_STATE.activeTab = tab;
+      renderAdminControlPage();
+    },
+    setComplainFilter: function (mode) {
+      ADMIN_STATE.complainFilter = mode === 'ALL' ? 'ALL' : 'OPEN';
       renderAdminControlPage();
     },
     setAbsenDate: function (iso) {
