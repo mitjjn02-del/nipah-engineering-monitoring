@@ -904,6 +904,7 @@
     const monthlySummary = filteredStaff.map(function (st) {
       let workDays = 0, filledDays = 0;
       const missingDates = [];
+      const missingDateIsoMap = {};
       for (let d = 1; d <= maxDayToCheck; d++) {
         const sh = st.shifts[String(d)] || 'OFF';
         if (!sh || sh === 'OFF') continue;
@@ -911,7 +912,10 @@
         const dIso = absen.year + '-' + pad2(absen.month) + '-' + pad2(d);
         const act = findStaffActivityOnDate(actIdx[dIso], st.name);
         if (act && act.total > 0) filledDays++;
-        else missingDates.push(pad2(d) + '/' + pad2(absen.month) + ' (' + sh.replace('SHIFT ', 'S') + ')');
+        else {
+          missingDates.push(pad2(d) + '/' + pad2(absen.month) + ' (' + sh.replace('SHIFT ', 'S') + ')');
+          missingDateIsoMap[dIso] = sh;
+        }
       }
       return {
         name: st.name,
@@ -920,6 +924,8 @@
         filledDays: filledDays,
         missingCount: missingDates.length,
         missingDates: missingDates,
+        missingDateIsoMap: missingDateIsoMap,
+        shifts: st.shifts,
         missingFcuItems: []
       };
     }).sort(function (a, b) {
@@ -957,6 +963,19 @@
     if (s.indexOf('sore') !== -1) return 'SHIFT 2';
     if (s.indexOf('malam') !== -1) return 'SHIFT 3';
     return '';
+  }
+
+  function mapSesiJamToShifts(sesi, jam) {
+    const s = String(sesi || '').trim().toLowerCase();
+    const j = String(jam || '').trim();
+    if (s.indexOf('pagi') !== -1) return ['SHIFT 1'];
+    if (s.indexOf('sore') !== -1) return ['SHIFT 2'];
+    if (s.indexOf('malam') !== -1) {
+      // Jadwal mulai 22.00 beririsan dengan akhir Shift 2 (16.00-23.00) dan awal Shift 3 (22.00-08.00)
+      if (/^22[.:]/.test(j)) return ['SHIFT 2', 'SHIFT 3'];
+      return ['SHIFT 3'];
+    }
+    return [];
   }
 
   function getShiftStaffOnDate(dateIso, targetShift) {
@@ -1489,58 +1508,81 @@
 
   function attachMissingFcuToAbsenSummary(absenSum, fcuSum) {
     if (!absenSum || !fcuSum || !fcuSum.rows) return;
-    const pendingFcu = fcuSum.rows.filter(function (r) {
-      return (r.status === 'TODAY' || r.status === 'OVERDUE') && r.dutyInfo && r.dutyInfo.sameMonth;
+    const absen = ADMIN_STATE.absenData;
+    if (!absen) return;
+    const todayIso = getTodayWitaIso();
+
+    // Kumpulkan semua jadwal PM FCU sampai hari ini (termasuk yang belum input global maupun yang belum ada nama staf ybs di tanggal lupa isi)
+    const pastAndTodayFcu = fcuSum.rows.filter(function (r) {
+      return r.dateIso && r.dateIso <= todayIso &&
+        Number(r.dateIso.slice(0, 4)) === Number(absen.year) &&
+        Number(r.dateIso.slice(5, 7)) === Number(absen.month);
     });
 
-    // Map per nama staf: daftar jadwal PM FCU belum diisi saat staf tsb piket
-    const byStaff = Object.create(null);
     const byStaffOnSelDate = Object.create(null);
 
-    pendingFcu.forEach(function (r) {
-      const shShort = (r.targetShift || '').replace('SHIFT ', 'S');
-      const dShort = r.dateDisplay ? r.dateDisplay.slice(0, 5) : '';
-      const acNames = r.dutyInfo.acStaff || [];
-      const otherNames = (r.dutyInfo.otherStaff || []).map(function (s) { return s.replace(/\s*\([^)]*\)$/, '').trim(); });
+    absenSum.monthlySummary.forEach(function (m) {
+      const staffNorm = normName(m.name);
+      const isAcStaff = String(m.jobdesc || '').toUpperCase() === 'AC';
+      const items = [];
 
-      function pushFor(nm, isPic) {
-        if (!byStaff[nm]) byStaff[nm] = [];
-        byStaff[nm].push({
+      pastAndTodayFcu.forEach(function (r) {
+        const dayNum = Number(r.dateIso.slice(8, 10));
+        const staffShift = (m.shifts && m.shifts[String(dayNum)]) || 'OFF';
+        if (!staffShift || staffShift === 'OFF') return;
+
+        const validShifts = mapSesiJamToShifts(r.sesi, r.jam);
+        if (validShifts.indexOf(staffShift) === -1) return;
+
+        const matchedNames = (r.matchedStaff || []).map(normName);
+        const staffWasCredited = matchedNames.indexOf(staffNorm) !== -1;
+        if (staffWasCredited) return;
+
+        const isGloballyUnfilled = (r.status === 'TODAY' || r.status === 'OVERDUE');
+        const isOnStaffMissingDate = Boolean(m.missingDateIsoMap && m.missingDateIsoMap[r.dateIso]);
+
+        // Tampilkan jika: (1) FCU memang belum diinput siapapun, ATAU (2) tanggal tsb termasuk tanggal staf belum isi AppSheet
+        if (!isGloballyUnfilled && !isOnStaffMissingDate) return;
+
+        const dShort = r.dateDisplay ? r.dateDisplay.slice(0, 5) : '';
+        const shShort = staffShift.replace('SHIFT ', 'S');
+        items.push({
           dateIso: r.dateIso,
           dateShort: dShort,
           shiftShort: shShort,
           tenant: r.tenant,
-          isPicAc: isPic
+          isPicAc: isAcStaff,
+          globallyUnfilled: isGloballyUnfilled
         });
+
         if (r.dateIso === absenSum.selectedDateIso) {
-          if (!byStaffOnSelDate[nm]) byStaffOnSelDate[nm] = [];
-          byStaffOnSelDate[nm].push((isPic ? '⭐ ' : '') + r.tenant);
+          if (!byStaffOnSelDate[m.name]) byStaffOnSelDate[m.name] = [];
+          byStaffOnSelDate[m.name].push((isAcStaff ? '⭐ ' : '') + r.tenant + (isGloballyUnfilled ? '' : ' (nama ybs blm masuk)'));
         }
-      }
+      });
 
-      acNames.forEach(function (nm) { pushFor(nm, true); });
-      otherNames.forEach(function (nm) { pushFor(nm, false); });
+      m.missingFcuItems = items;
     });
 
-    absenSum.monthlySummary.forEach(function (m) {
-      m.missingFcuItems = byStaff[m.name] || [];
-    });
     absenSum.dailyRows.forEach(function (dr) {
       dr.missingFcuToday = byStaffOnSelDate[dr.name] || [];
     });
   }
 
   function formatMissingFcuGroupedHtml(items) {
-    if (!items || !items.length) return '<span style="color:#15803D;">-</span>';
+    if (!items || !items.length) return '<span style="color:#15803D;">Tidak ada jadwal FCU terlewat</span>';
     const byDate = {};
     const order = [];
     items.forEach(function (it) {
       const k = it.dateShort + ' (' + it.shiftShort + ')';
       if (!byDate[k]) { byDate[k] = []; order.push(k); }
-      byDate[k].push((it.isPicAc ? '⭐ ' : '') + it.tenant);
+      const tag = it.globallyUnfilled
+        ? '<span style="color:#B91C1C;font-weight:600;">' + (it.isPicAc ? '⭐ ' : '') + escHtml(it.tenant) + '</span>'
+        : '<span style="color:#B45309;" title="Sudah diinput rekan lain, nama staf ini belum tercantum">' + (it.isPicAc ? '⭐ ' : '') + escHtml(it.tenant) + ' <em>(rekan sudah isi)</em></span>';
+      byDate[k].push(tag);
     });
     return order.map(function (k) {
-      return '<div style="margin-bottom:2px;"><strong>' + escHtml(k) + ':</strong> ' + escHtml(byDate[k].join(', ')) + '</div>';
+      return '<div style="margin-bottom:3px;line-height:1.4;"><strong>' + escHtml(k) + ':</strong> ' + byDate[k].join(', ') + '</div>';
     }).join('');
   }
 
