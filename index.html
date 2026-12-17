@@ -8,10 +8,10 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
-  <script src="./sheets-live-client.js?v=20261212-4"></script>
+  <script src="./sheets-live-client.js?v=20261217-1"></script>
     <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
-  <script src="./admin-monitor.js?v=20261217-3" defer></script>
+  <script src="./admin-monitor.js?v=20261217-4" defer></script>
 
   <style>
     :root {
@@ -1275,6 +1275,20 @@
             UTILITY CHILLER
           </span>
         </button>
+        
+        <button class="nav-item" data-view="LOG GENSET" onclick="switchView('LOG GENSET')">
+          <span class="nav-left">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M13 8l-3 4h4l-3 4"/></svg>
+            LOG GENSET
+          </span>
+        </button>
+        <button class="nav-item" data-view="LOG CHILLER" onclick="switchView('LOG CHILLER')">
+          <span class="nav-left">
+            <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M2 12h20M4.93 4.93l14.14 14.14M19.07 4.93L4.93 19.07"/></svg>
+            LOG CHILLER
+          </span>
+        </button>
+
         <button class="nav-item" data-view="PUTR" onclick="switchView('PUTR')">
           <span class="nav-left">
             <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
@@ -3483,6 +3497,45 @@
             (isGenset ? '<td>' + esc(r.fuelDaily || '-') + '</td><td>' + esc(r.fuelMonthly || '-') + '</td>' : '') +
             '<td><button class="btn-outline" onclick="event.stopPropagation();openInspectionDetailModal(\'' + safeId + '\')">Item</button></td>' +
           '</tr>';
+        }).join('');
+        return;
+      }
+
+      // 2B) HALAMAN LOG GENSET & LOG CHILLER
+      if (view === 'LOG GENSET' || view === 'LOG CHILLER') {
+        subBar.innerHTML = '';
+        const logObj = view === 'LOG GENSET' ? (STATE.raw && STATE.raw.logGenset) : (STATE.raw && STATE.raw.logChiller);
+        const headers = (logObj && logObj.headers) ? logObj.headers : [];
+        const allRows = (logObj && logObj.rows) ? logObj.rows : [];
+        const logFilter = Object.assign({}, f, { shift: '', staff: '', fungsi: '' });
+        const filteredRows = allRows.filter(function (r) {
+          return matchCommonFilters({ dateIso: r.dateIso }, logFilter, [r.id, r.dateDisplay, r.searchText]);
+        });
+
+        title.textContent = view + ' (LIVE LOG OPERASIONAL)';
+        subtitle.textContent = 'Menampilkan ' + filteredRows.length + ' baris log langsung dari sheet ' + view + '.';
+
+        if (!headers.length) {
+          head.innerHTML = '<tr><th>Info</th></tr>';
+          body.innerHTML = '<tr><td class="empty-state">Header sheet ' + esc(view) + ' belum tersedia.</td></tr>';
+          return;
+        }
+
+        head.innerHTML = '<tr>' + headers.map(function (h) {
+          return '<th style="white-space:nowrap;">' + esc(h) + '</th>';
+        }).join('') + '</tr>';
+
+        if (!filteredRows.length) {
+          body.innerHTML = '<tr><td colspan="' + headers.length + '" class="empty-state">Belum ada data log di periode ini.</td></tr>';
+          return;
+        }
+
+        body.innerHTML = filteredRows.map(function (r) {
+          return '<tr>' + headers.map(function (_h, idx) {
+            const v = (r.cells && r.cells[idx] !== undefined && r.cells[idx] !== '') ? r.cells[idx] : '-';
+            if (idx === 0) return '<td><strong style="font-family:JetBrains Mono,monospace;white-space:nowrap;">' + esc(v) + '</strong></td>';
+            return '<td style="white-space:nowrap;">' + esc(v) + '</td>';
+          }).join('') + '</tr>';
         }).join('');
         return;
       }
