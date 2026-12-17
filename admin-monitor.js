@@ -19,6 +19,8 @@
   const KEY_ABSEN = 'nipah_admin_absen_data_v1';
   const KEY_FCU = 'nipah_admin_fcu_data_v1';
   const KEY_EXCLUDE_NON_TECH = 'nipah_admin_excl_nontech_v1';
+  const KEY_FCU_EXEMPT = 'nipah_admin_fcu_exempt_v1';
+  const KEY_FCU_AC_ONLY = 'nipah_admin_fcu_ac_only_v1';
 
   const MONTH_NAMES_ID = [
     'JANUARI', 'FEBRUARI', 'MARET', 'APRIL', 'MEI', 'JUNI',
@@ -32,6 +34,8 @@
     fcuFilter: 'PENDING', // PENDING (Hari Ini + Terlewat), TODAY, OVERDUE, DONE, UPCOMING, ALL
     complainFilter: 'OPEN', // OPEN | ALL
     excludeNonTech: true,
+    fcuAcOnly: false,
+    fcuExemptMap: {},
     absenData: null,
     fcuData: null,
     lastAbsenSummary: null,
@@ -137,12 +141,30 @@
       ADMIN_STATE.unlocked = localStorage.getItem(KEY_SESSION) === ADMIN_PIN_HASH;
       const excl = localStorage.getItem(KEY_EXCLUDE_NON_TECH);
       ADMIN_STATE.excludeNonTech = excl === null ? true : (excl === '1');
+      ADMIN_STATE.fcuAcOnly = localStorage.getItem(KEY_FCU_AC_ONLY) === '1';
+      const rawExempt = localStorage.getItem(KEY_FCU_EXEMPT);
+      ADMIN_STATE.fcuExemptMap = rawExempt ? (JSON.parse(rawExempt) || {}) : {};
       const rawAbsen = localStorage.getItem(KEY_ABSEN);
       if (rawAbsen) ADMIN_STATE.absenData = JSON.parse(rawAbsen);
       const rawFcu = localStorage.getItem(KEY_FCU);
       if (rawFcu) ADMIN_STATE.fcuData = JSON.parse(rawFcu);
     } catch (e) {}
     ADMIN_STATE.selectedDateIso = getTodayWitaIso();
+  }
+
+  function fcuExemptKey(dateIso, staffName) {
+    return String(dateIso || '').trim() + '|' + normName(staffName);
+  }
+
+  function isStaffExemptFromFcu(dateIso, staffName) {
+    const map = ADMIN_STATE.fcuExemptMap || {};
+    return Boolean(map[fcuExemptKey(dateIso, staffName)] || map['ALL|' + normName(staffName)]);
+  }
+
+  function saveFcuExemptMap() {
+    try {
+      localStorage.setItem(KEY_FCU_EXEMPT, JSON.stringify(ADMIN_STATE.fcuExemptMap || {}));
+    } catch (e) {}
   }
 
   function saveAbsenData(data) {
@@ -982,24 +1004,34 @@
   function getShiftStaffOnDate(dateIso, targetShift) {
     const absen = ADMIN_STATE.absenData;
     if (!absen || !absen.rows || !absen.rows.length || !dateIso || !targetShift) {
-      return { hasAbsen: false, sameMonth: false, shift: targetShift || '-', acStaff: [], otherStaff: [], allStaff: [] };
+      return { hasAbsen: false, sameMonth: false, shift: targetShift || '-', acStaff: [], otherStaff: [], otherStaffRaw: [], exemptStaff: [], allStaff: [] };
     }
     const y = Number(dateIso.slice(0, 4));
     const m = Number(dateIso.slice(5, 7));
     const d = Number(dateIso.slice(8, 10));
     if (y !== Number(absen.year) || m !== Number(absen.month)) {
-      return { hasAbsen: true, sameMonth: false, shift: targetShift, acStaff: [], otherStaff: [], allStaff: [] };
+      return { hasAbsen: true, sameMonth: false, shift: targetShift, acStaff: [], otherStaff: [], otherStaffRaw: [], exemptStaff: [], allStaff: [] };
     }
 
     const acStaff = [];
     const otherStaff = [];
+    const otherStaffRaw = [];
+    const exemptStaff = [];
     absen.rows.forEach(function (st) {
       const jb = String(st.jobdesc || '').toUpperCase();
       if (ADMIN_STATE.excludeNonTech && (jb === 'SPV' || jb === 'PKL')) return;
       const sh = st.shifts[String(d)] || 'OFF';
       if (sh === targetShift) {
+        if (isStaffExemptFromFcu(dateIso, st.name)) {
+          exemptStaff.push(st.name);
+          return;
+        }
+        if (ADMIN_STATE.fcuAcOnly && jb !== 'AC') return;
         if (jb === 'AC') acStaff.push(st.name);
-        else otherStaff.push(st.name + (jb && jb !== '-' ? ' (' + jb + ')' : ''));
+        else {
+          otherStaff.push(st.name + (jb && jb !== '-' ? ' (' + jb + ')' : ''));
+          otherStaffRaw.push({ name: st.name, jobdesc: jb });
+        }
       }
     });
 
@@ -1009,6 +1041,8 @@
       shift: targetShift,
       acStaff: acStaff,
       otherStaff: otherStaff,
+      otherStaffRaw: otherStaffRaw,
+      exemptStaff: exemptStaff,
       allStaff: acStaff.concat(otherStaff)
     };
   }
@@ -1513,21 +1547,31 @@
     if (!absen) return;
     const todayIso = getTodayWitaIso();
 
-    // Kumpulkan semua jadwal PM FCU sampai hari ini (termasuk yang belum input global maupun yang belum ada nama staf ybs di tanggal lupa isi)
-    const pastAndTodayFcu = fcuSum.rows.filter(function (r) {
-      return r.dateIso && r.dateIso <= todayIso &&
+    // HANYA ambil jadwal PM FCU yang MEMANG BELUM DI-INPUT siapapun (TODAY / OVERDUE).
+    // Jika FCU sudah selesai di-PM & diinput rekan satu shift, otomatis TIDAK muncul lagi di karyawan lain yang tidak ikut mencuci.
+    const unfilledFcu = fcuSum.rows.filter(function (r) {
+      return (r.status === 'TODAY' || r.status === 'OVERDUE') &&
+        r.dateIso && r.dateIso <= todayIso &&
         Number(r.dateIso.slice(0, 4)) === Number(absen.year) &&
         Number(r.dateIso.slice(5, 7)) === Number(absen.month);
     });
 
     const byStaffOnSelDate = Object.create(null);
+    const hasUnfilledShiftOnSelDate = Object.create(null);
+
+    unfilledFcu.forEach(function (r) {
+      if (r.dateIso === absenSum.selectedDateIso) {
+        mapSesiJamToShifts(r.sesi, r.jam).forEach(function (sh) {
+          hasUnfilledShiftOnSelDate[sh] = true;
+        });
+      }
+    });
 
     absenSum.monthlySummary.forEach(function (m) {
-      const staffNorm = normName(m.name);
       const isAcStaff = String(m.jobdesc || '').toUpperCase() === 'AC';
       const items = [];
 
-      pastAndTodayFcu.forEach(function (r) {
+      unfilledFcu.forEach(function (r) {
         const dayNum = Number(r.dateIso.slice(8, 10));
         const staffShift = (m.shifts && m.shifts[String(dayNum)]) || 'OFF';
         if (!staffShift || staffShift === 'OFF') return;
@@ -1535,15 +1579,9 @@
         const validShifts = mapSesiJamToShifts(r.sesi, r.jam);
         if (validShifts.indexOf(staffShift) === -1) return;
 
-        const matchedNames = (r.matchedStaff || []).map(normName);
-        const staffWasCredited = matchedNames.indexOf(staffNorm) !== -1;
-        if (staffWasCredited) return;
-
-        const isGloballyUnfilled = (r.status === 'TODAY' || r.status === 'OVERDUE');
-        const isOnStaffMissingDate = Boolean(m.missingDateIsoMap && m.missingDateIsoMap[r.dateIso]);
-
-        // Tampilkan jika: (1) FCU memang belum diinput siapapun, ATAU (2) tanggal tsb termasuk tanggal staf belum isi AppSheet
-        if (!isGloballyUnfilled && !isOnStaffMissingDate) return;
+        // Lewati jika karyawan ditandai "Tidak Ikut Cuci" pada tanggal ini atau filter Khusus Divisi AC aktif
+        if (isStaffExemptFromFcu(r.dateIso, m.name)) return;
+        if (ADMIN_STATE.fcuAcOnly && !isAcStaff) return;
 
         const dShort = r.dateDisplay ? r.dateDisplay.slice(0, 5) : '';
         const shShort = staffShift.replace('SHIFT ', 'S');
@@ -1553,12 +1591,12 @@
           shiftShort: shShort,
           tenant: r.tenant,
           isPicAc: isAcStaff,
-          globallyUnfilled: isGloballyUnfilled
+          globallyUnfilled: true
         });
 
         if (r.dateIso === absenSum.selectedDateIso) {
           if (!byStaffOnSelDate[m.name]) byStaffOnSelDate[m.name] = [];
-          byStaffOnSelDate[m.name].push((isAcStaff ? '⭐ ' : '') + r.tenant + (isGloballyUnfilled ? '' : ' (nama ybs blm masuk)'));
+          byStaffOnSelDate[m.name].push((isAcStaff ? '⭐ ' : '') + r.tenant);
         }
       });
 
@@ -1567,6 +1605,8 @@
 
     absenSum.dailyRows.forEach(function (dr) {
       dr.missingFcuToday = byStaffOnSelDate[dr.name] || [];
+      dr.isFcuExemptToday = isStaffExemptFromFcu(absenSum.selectedDateIso, dr.name);
+      dr.hasUnfilledFcuOnShiftToday = Boolean(dr.isWorking && hasUnfilledShiftOnSelDate[dr.shift]);
     });
   }
 
@@ -1734,7 +1774,14 @@
         '<div class="admin-kpi" style="border-color:#FCA5A5;background:#FEF2F2;"><div class="admin-kpi-lbl" style="color:#B91C1C;">Belum Isi AppSheet</div><div class="admin-kpi-val" style="color:#B91C1C;">' + sum.missingCount + '</div></div>' +
       '</div>' +
       '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px;">' +
-        '<div style="font-weight:700;font-size:13px;color:#0F172A;">Status Kepatuhan Tanggal ' + isoToDmy(sum.selectedDateIso) + ' <span style="font-weight:500;color:#64748B;font-size:11.5px;">(Shift dapat diubah langsung jika ada tukar shift — otomatis ikut ke Jadwal FCU)</span></div>' +
+        '<div style="font-weight:700;font-size:13px;color:#0F172A;">Status Kepatuhan Tanggal ' + isoToDmy(sum.selectedDateIso) + ' <span style="font-weight:500;color:#64748B;font-size:11.5px;">(FCU yang sudah dicuci rekan otomatis hilang; klik <strong>✕ Tidak Cuci</strong> jika karyawan dibagi tugas lain)</span></div>' +
+        '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">' +
+          '<button type="button" class="' + (ADMIN_STATE.fcuAcOnly ? 'btn-primary' : 'btn-outline') + ' admin-btn-sm" onclick="window.NipahAdmin.toggleFcuAcOnly()" title="Hanya tampilkan pengingat FCU pada Divisi AC saja">' +
+            (ADMIN_STATE.fcuAcOnly ? '⭐ FCU: Khusus Divisi AC (Aktif)' : '❄️ FCU: Semua Tim Shift') +
+          '</button>' +
+          (Object.keys(ADMIN_STATE.fcuExemptMap || {}).length > 0
+            ? '<button type="button" class="btn-outline admin-btn-sm" onclick="window.NipahAdmin.resetAllFcuExempt()" title="Kembalikan semua karyawan yang ditandai Tidak Cuci">↩ Reset Tidak Cuci (' + Object.keys(ADMIN_STATE.fcuExemptMap).length + ')</button>'
+            : '') +
         (sum.sameMonthAsAbsen
           ? ('<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;background:#F8FAFC;border:1px solid #E2E8F0;padding:5px 9px;border-radius:9px;">' +
               '<span style="font-size:11.5px;font-weight:700;color:#334155;">🔄 Tukar Shift:</span>' +
@@ -1748,6 +1795,7 @@
               '<button type="button" class="btn-primary admin-btn-sm" onclick="window.NipahAdmin.swapStaffShift()">Tukar</button>' +
             '</div>')
           : '') +
+        '</div>' +
       '</div>' +
       '<div class="admin-table-wrap" style="margin-bottom:18px;">' +
         '<table class="admin-tbl">' +
@@ -1763,13 +1811,23 @@
               const inputDetail = r.act.total > 0
                 ? ('<strong>' + r.act.total + '</strong> (DC: ' + r.act.dc + ' • PM: ' + r.act.pm + ' • Comp: ' + r.act.comp + ')')
                 : '<span style="color:#94A3B8;">0 input</span>';
-              const fcuNoteHtml = (r.missingFcuToday && r.missingFcuToday.length)
-                ? ('<div style="margin-top:3px;font-size:11px;color:#B91C1C;font-weight:600;">❄️ PM FCU Belum Input: ' + escHtml(r.missingFcuToday.join(', ')) + '</div>')
-                : '';
+              const safeStaffAttr = escHtml(r.name).replace(/'/g, '&#39;');
+              const selDateSafe = escHtml(sum.selectedDateIso);
+              let fcuNoteHtml = '';
+              if (r.missingFcuToday && r.missingFcuToday.length) {
+                fcuNoteHtml = '<div style="margin-top:4px;font-size:11px;color:#B91C1C;font-weight:600;display:flex;flex-wrap:wrap;align-items:center;gap:6px;">' +
+                  '<span>❄️ PM FCU Belum Input: ' + escHtml(r.missingFcuToday.join(', ')) + '</span>' +
+                  '<button type="button" onclick="window.NipahAdmin.toggleFcuExempt(\'' + selDateSafe + '\',\'' + safeStaffAttr + '\')" style="border:1px solid #FCA5A5;background:#FFF;color:#991B1B;border-radius:6px;padding:1px 7px;font-size:10.5px;font-weight:700;cursor:pointer;" title="Sembunyikan nama ini dari tugas cuci FCU tanggal ini">✕ Tidak Cuci</button>' +
+                '</div>';
+              } else if (r.isFcuExemptToday && r.hasUnfilledFcuOnShiftToday) {
+                fcuNoteHtml = '<div style="margin-top:4px;font-size:11px;color:#64748B;display:flex;flex-wrap:wrap;align-items:center;gap:6px;">' +
+                  '<span>🚫 Tidak tugas cuci FCU tgl ini</span>' +
+                  '<button type="button" onclick="window.NipahAdmin.toggleFcuExempt(\'' + selDateSafe + '\',\'' + safeStaffAttr + '\')" style="border:1px solid #CBD5E1;background:#FFF;color:#334155;border-radius:6px;padding:1px 7px;font-size:10.5px;cursor:pointer;">↩ Ikut Cuci</button>' +
+                '</div>';
+              }
               const actionBtn = (r.isWorking && (!r.filled || (r.missingFcuToday && r.missingFcuToday.length)))
                 ? '<button type="button" class="admin-btn-wa admin-btn-sm" onclick="window.NipahAdmin.sendAbsenWaSingle(' + idx + ')">📱 Ingatkan WA</button>'
                 : '<span style="color:#94A3B8;font-size:11px;">-</span>';
-              const safeStaffAttr = escHtml(r.name).replace(/'/g, '&#39;');
               const shiftBg = r.shift === 'SHIFT 1' ? '#DBEAFE;color:#1D4ED8' : (r.shift === 'SHIFT 2' ? '#FEF3C7;color:#B45309' : (r.shift === 'SHIFT 3' ? '#EDE9FE;color:#6D28D9' : '#E2E8F0;color:#475569'));
               const shiftCtrl = sum.sameMonthAsAbsen
                 ? ('<select onchange="window.NipahAdmin.updateStaffShift(\'' + safeStaffAttr + '\',this.value)" style="padding:4px 8px;border-radius:8px;border:1px solid #CBD5E1;font-size:11.5px;font-weight:700;cursor:pointer;background:' + shiftBg + ';">' +
@@ -1881,6 +1939,7 @@
           }).join('') +
         '</div>' +
         '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+          '<button type="button" class="' + (ADMIN_STATE.fcuAcOnly ? 'btn-primary' : 'btn-outline') + '" style="padding:6px 11px;font-size:12px;" onclick="window.NipahAdmin.toggleFcuAcOnly()">' + (ADMIN_STATE.fcuAcOnly ? '⭐ Khusus Divisi AC (Aktif)' : '❄️ Semua Tim Shift') + '</button>' +
           '<button type="button" class="admin-btn-wa" onclick="window.NipahAdmin.sendFcuWaAll()">📱 Kirim WA Belum PM (' + sum.pendingTotal + ')</button>' +
           '<button type="button" class="btn-outline" style="padding:6px 11px;font-size:12px;" onclick="window.NipahAdmin.copyFcuWaAll()">📋 Salin Daftar WA</button>' +
         '</div>' +
@@ -1902,17 +1961,35 @@
                       : '<span class="admin-badge ab-slate">🗓 MENDATANG</span>'));
                 const d = r.dutyInfo;
                 let dutyHtml = '';
-                if (d && d.sameMonth && d.allStaff.length) {
+                if (d && d.sameMonth && (d.allStaff.length || (d.exemptStaff && d.exemptStaff.length))) {
                   const shBadgeCls = d.shift === 'SHIFT 1' ? 'ab-blue' : (d.shift === 'SHIFT 2' ? 'ab-amber' : 'ab-slate');
+                  const dIsoSafe = escHtml(r.dateIso);
                   const picHtml = d.acStaff.length
-                    ? ('<div style="margin-top:3px;font-weight:700;color:#B91C1C;font-size:11.5px;">⭐ PIC AC: ' + escHtml(d.acStaff.join(', ')) + '</div>')
+                    ? ('<div style="margin-top:4px;display:flex;flex-wrap:wrap;gap:4px;align-items:center;">' +
+                        d.acStaff.map(function (nm) {
+                          const sNm = escHtml(nm).replace(/'/g, '&#39;');
+                          return '<span style="display:inline-flex;align-items:center;gap:3px;background:#FEF2F2;border:1px solid #FECACA;color:#B91C1C;border-radius:999px;padding:1px 7px;font-size:11px;font-weight:700;">⭐ ' + escHtml(nm) +
+                            '<button type="button" onclick="window.NipahAdmin.toggleFcuExempt(\'' + dIsoSafe + '\',\'' + sNm + '\')" style="border:none;background:transparent;color:#B91C1C;cursor:pointer;font-weight:800;padding:0 1px;line-height:1;" title="Keluarkan dari daftar cuci tgl ini">×</button></span>';
+                        }).join('') +
+                      '</div>')
                     : '';
-                  const teamHtml = d.otherStaff.length
-                    ? ('<div style="margin-top:2px;font-size:11px;color:#475569;line-height:1.35;">Tim: ' + escHtml(d.otherStaff.join(', ')) + '</div>')
+                  const teamObjs = d.otherStaffRaw || [];
+                  const teamHtml = teamObjs.length
+                    ? ('<div style="margin-top:4px;display:flex;flex-wrap:wrap;gap:4px;align-items:center;">' +
+                        teamObjs.map(function (obj) {
+                          const sNm = escHtml(obj.name).replace(/'/g, '&#39;');
+                          return '<span style="display:inline-flex;align-items:center;gap:3px;background:#F1F5F9;border:1px solid #CBD5E1;color:#334155;border-radius:999px;padding:1px 7px;font-size:10.5px;">' + escHtml(obj.name) +
+                            '<button type="button" onclick="window.NipahAdmin.toggleFcuExempt(\'' + dIsoSafe + '\',\'' + sNm + '\')" style="border:none;background:transparent;color:#64748B;cursor:pointer;font-weight:800;padding:0 1px;line-height:1;" title="Tidak ikut cuci tgl ini — klik untuk sembunyikan">×</button></span>';
+                        }).join('') +
+                      '</div>')
+                    : '';
+                  const exemptHtml = (d.exemptStaff && d.exemptStaff.length)
+                    ? ('<div style="margin-top:3px;font-size:10.5px;color:#64748B;">' + d.exemptStaff.length + ' staf tidak ikut cuci ' +
+                        '<button type="button" onclick="window.NipahAdmin.restoreFcuExemptDate(\'' + dIsoSafe + '\')" style="border:none;background:transparent;color:#2563EB;text-decoration:underline;cursor:pointer;font-size:10.5px;padding:0;">Kembalikan</button></div>')
                     : '';
                   dutyHtml = '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><span class="admin-badge ' + shBadgeCls + '">' + escHtml(d.shift) + '</span>' +
-                    '<button type="button" onclick="window.NipahAdmin.jumpToEditShift(\'' + escHtml(r.dateIso) + '\')" style="border:1px solid #CBD5E1;background:#fff;color:#334155;border-radius:6px;padding:1px 6px;font-size:10.5px;cursor:pointer;" title="Ubah atau tukar shift tanggal ini">✏️ Ubah Shift</button></div>' +
-                    picHtml + teamHtml;
+                    '<button type="button" onclick="window.NipahAdmin.jumpToEditShift(\'' + dIsoSafe + '\')" style="border:1px solid #CBD5E1;background:#fff;color:#334155;border-radius:6px;padding:1px 6px;font-size:10.5px;cursor:pointer;" title="Ubah atau tukar shift tanggal ini">✏️ Ubah Shift</button></div>' +
+                    picHtml + teamHtml + exemptHtml;
                 } else if (d && !d.hasAbsen) {
                   dutyHtml = '<span class="admin-badge ab-slate">' + escHtml(r.targetShift || '-') + '</span><div style="font-size:10.5px;color:#94A3B8;margin-top:2px;">Upload Absen dulu</div>';
                 } else {
@@ -2265,6 +2342,46 @@
     setComplainFilter: function (mode) {
       ADMIN_STATE.complainFilter = mode === 'ALL' ? 'ALL' : 'OPEN';
       renderAdminControlPage();
+    },
+    toggleFcuExempt: function (dateIso, staffName) {
+      if (!dateIso || !staffName) return;
+      const k = fcuExemptKey(dateIso, staffName);
+      if (!ADMIN_STATE.fcuExemptMap) ADMIN_STATE.fcuExemptMap = {};
+      if (ADMIN_STATE.fcuExemptMap[k]) {
+        delete ADMIN_STATE.fcuExemptMap[k];
+        saveFcuExemptMap();
+        refreshAdminViews();
+        showAdminToast(staffName + ' dikembalikan ke daftar tugas cuci FCU tanggal ' + isoToDmy(dateIso) + '.');
+      } else {
+        ADMIN_STATE.fcuExemptMap[k] = true;
+        saveFcuExemptMap();
+        refreshAdminViews();
+        showAdminToast(staffName + ' disembunyikan dari daftar cuci FCU tanggal ' + isoToDmy(dateIso) + ' (sinkron ke Absen & Jadwal FCU).');
+      }
+    },
+    restoreFcuExemptDate: function (dateIso) {
+      if (!dateIso || !ADMIN_STATE.fcuExemptMap) return;
+      const prefix = String(dateIso).trim() + '|';
+      Object.keys(ADMIN_STATE.fcuExemptMap).forEach(function (k) {
+        if (k.indexOf(prefix) === 0) delete ADMIN_STATE.fcuExemptMap[k];
+      });
+      saveFcuExemptMap();
+      refreshAdminViews();
+      showAdminToast('Semua staf tanggal ' + isoToDmy(dateIso) + ' dikembalikan ke daftar FCU.');
+    },
+    toggleFcuAcOnly: function () {
+      ADMIN_STATE.fcuAcOnly = !ADMIN_STATE.fcuAcOnly;
+      try { localStorage.setItem(KEY_FCU_AC_ONLY, ADMIN_STATE.fcuAcOnly ? '1' : '0'); } catch (e) {}
+      refreshAdminViews();
+      showAdminToast(ADMIN_STATE.fcuAcOnly
+        ? 'Pengingat PM FCU sekarang hanya ditampilkan untuk Divisi AC.'
+        : 'Pengingat PM FCU ditampilkan untuk seluruh tim shift (yang belum dikecualikan).');
+    },
+    resetAllFcuExempt: function () {
+      ADMIN_STATE.fcuExemptMap = {};
+      saveFcuExemptMap();
+      refreshAdminViews();
+      showAdminToast('Semua pengecualian Tidak Cuci FCU telah direset.');
     },
     setAbsenDate: function (iso) {
       if (iso) ADMIN_STATE.selectedDateIso = iso;
