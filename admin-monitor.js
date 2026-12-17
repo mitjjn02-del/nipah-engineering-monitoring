@@ -1732,10 +1732,25 @@
         '<div class="admin-kpi" style="border-color:#86EFAC;background:#F0FDF4;"><div class="admin-kpi-lbl" style="color:#15803D;">Sudah Isi AppSheet</div><div class="admin-kpi-val" style="color:#15803D;">' + sum.filledCount + '</div></div>' +
         '<div class="admin-kpi" style="border-color:#FCA5A5;background:#FEF2F2;"><div class="admin-kpi-lbl" style="color:#B91C1C;">Belum Isi AppSheet</div><div class="admin-kpi-val" style="color:#B91C1C;">' + sum.missingCount + '</div></div>' +
       '</div>' +
-      '<div style="font-weight:700;font-size:13px;color:#0F172A;margin-bottom:8px;">Status Kepatuhan Tanggal ' + isoToDmy(sum.selectedDateIso) + '</div>' +
+      '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px;">' +
+        '<div style="font-weight:700;font-size:13px;color:#0F172A;">Status Kepatuhan Tanggal ' + isoToDmy(sum.selectedDateIso) + ' <span style="font-weight:500;color:#64748B;font-size:11.5px;">(Shift dapat diubah langsung jika ada tukar shift — otomatis ikut ke Jadwal FCU)</span></div>' +
+        (sum.sameMonthAsAbsen
+          ? ('<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;background:#F8FAFC;border:1px solid #E2E8F0;padding:5px 9px;border-radius:9px;">' +
+              '<span style="font-size:11.5px;font-weight:700;color:#334155;">🔄 Tukar Shift:</span>' +
+              '<select id="admSwapA" style="padding:4px 7px;border:1px solid #CBD5E1;border-radius:6px;font-size:11.5px;">' +
+                sum.dailyRows.map(function (r) { return '<option value="' + escHtml(r.name) + '">' + escHtml(r.name) + ' (' + escHtml(r.shift) + ')</option>'; }).join('') +
+              '</select>' +
+              '<span style="font-size:12px;color:#64748B;">↔</span>' +
+              '<select id="admSwapB" style="padding:4px 7px;border:1px solid #CBD5E1;border-radius:6px;font-size:11.5px;">' +
+                sum.dailyRows.map(function (r, idx) { return '<option value="' + escHtml(r.name) + '"' + (idx === 1 ? ' selected' : '') + '>' + escHtml(r.name) + ' (' + escHtml(r.shift) + ')</option>'; }).join('') +
+              '</select>' +
+              '<button type="button" class="btn-primary admin-btn-sm" onclick="window.NipahAdmin.swapStaffShift()">Tukar</button>' +
+            '</div>')
+          : '') +
+      '</div>' +
       '<div class="admin-table-wrap" style="margin-bottom:18px;">' +
         '<table class="admin-tbl">' +
-          '<thead><tr><th>Nama Karyawan</th><th>Divisi</th><th>Jadwal Shift</th><th>Input AppSheet</th><th>Status</th><th>Aksi</th></tr></thead>' +
+          '<thead><tr><th>Nama Karyawan</th><th>Divisi</th><th>Jadwal Shift (Bisa Diedit)</th><th>Input AppSheet</th><th>Status</th><th>Aksi</th></tr></thead>' +
           '<tbody>' +
             sum.dailyRows.map(function (r, idx) {
               const cls = (r.isWorking && !r.filled) ? 'row-miss' : '';
@@ -1753,10 +1768,19 @@
               const actionBtn = (r.isWorking && (!r.filled || (r.missingFcuToday && r.missingFcuToday.length)))
                 ? '<button type="button" class="admin-btn-wa admin-btn-sm" onclick="window.NipahAdmin.sendAbsenWaSingle(' + idx + ')">📱 Ingatkan WA</button>'
                 : '<span style="color:#94A3B8;font-size:11px;">-</span>';
+              const safeStaffAttr = escHtml(r.name).replace(/'/g, '&#39;');
+              const shiftBg = r.shift === 'SHIFT 1' ? '#DBEAFE;color:#1D4ED8' : (r.shift === 'SHIFT 2' ? '#FEF3C7;color:#B45309' : (r.shift === 'SHIFT 3' ? '#EDE9FE;color:#6D28D9' : '#E2E8F0;color:#475569'));
+              const shiftCtrl = sum.sameMonthAsAbsen
+                ? ('<select onchange="window.NipahAdmin.updateStaffShift(\'' + safeStaffAttr + '\',this.value)" style="padding:4px 8px;border-radius:8px;border:1px solid #CBD5E1;font-size:11.5px;font-weight:700;cursor:pointer;background:' + shiftBg + ';">' +
+                    ['SHIFT 1', 'SHIFT 2', 'SHIFT 3', 'OFF'].map(function (opt) {
+                      return '<option value="' + opt + '"' + (r.shift === opt ? ' selected' : '') + ' style="background:#fff;color:#0F172A;">' + (opt === 'OFF' ? 'OFF / LIBUR' : opt) + '</option>';
+                    }).join('') +
+                  '</select>')
+                : ('<span class="admin-badge ' + (r.isWorking ? 'ab-blue' : 'ab-slate') + '">' + escHtml(r.shift) + '</span>');
               return '<tr class="' + cls + '">' +
                 '<td><strong>' + escHtml(r.name) + '</strong></td>' +
                 '<td>' + escHtml(r.jobdesc) + '</td>' +
-                '<td><span class="admin-badge ' + (r.isWorking ? 'ab-blue' : 'ab-slate') + '">' + escHtml(r.shift) + '</span></td>' +
+                '<td>' + shiftCtrl + '</td>' +
                 '<td>' + inputDetail + fcuNoteHtml + '</td>' +
                 '<td>' + badge + '</td>' +
                 '<td>' + actionBtn + '</td>' +
@@ -1885,7 +1909,9 @@
                   const teamHtml = d.otherStaff.length
                     ? ('<div style="margin-top:2px;font-size:11px;color:#475569;line-height:1.35;">Tim: ' + escHtml(d.otherStaff.join(', ')) + '</div>')
                     : '';
-                  dutyHtml = '<span class="admin-badge ' + shBadgeCls + '">' + escHtml(d.shift) + '</span>' + picHtml + teamHtml;
+                  dutyHtml = '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><span class="admin-badge ' + shBadgeCls + '">' + escHtml(d.shift) + '</span>' +
+                    '<button type="button" onclick="window.NipahAdmin.jumpToEditShift(\'' + escHtml(r.dateIso) + '\')" style="border:1px solid #CBD5E1;background:#fff;color:#334155;border-radius:6px;padding:1px 6px;font-size:10.5px;cursor:pointer;" title="Ubah atau tukar shift tanggal ini">✏️ Ubah Shift</button></div>' +
+                    picHtml + teamHtml;
                 } else if (d && !d.hasAbsen) {
                   dutyHtml = '<span class="admin-badge ab-slate">' + escHtml(r.targetShift || '-') + '</span><div style="font-size:10.5px;color:#94A3B8;margin-top:2px;">Upload Absen dulu</div>';
                 } else {
@@ -2199,6 +2225,49 @@
     setAbsenDate: function (iso) {
       if (iso) ADMIN_STATE.selectedDateIso = iso;
       refreshAdminViews();
+    },
+    updateStaffShift: function (staffName, newShift) {
+      const absen = ADMIN_STATE.absenData;
+      if (!absen || !absen.rows) return;
+      const selIso = ADMIN_STATE.selectedDateIso || getTodayWitaIso();
+      const day = String(Number(selIso.slice(8, 10)));
+      const row = absen.rows.find(function (r) { return normName(r.name) === normName(staffName); });
+      if (!row) return;
+      const oldShift = row.shifts[day] || 'OFF';
+      row.shifts[day] = newShift;
+      saveAbsenData(absen);
+      refreshAdminViews();
+      showAdminToast('Shift ' + row.name + ' (' + isoToDmy(selIso) + ') diubah: ' + oldShift + ' → ' + newShift + ' (sinkron ke Absen & Jadwal FCU).');
+    },
+    swapStaffShift: function () {
+      const absen = ADMIN_STATE.absenData;
+      if (!absen || !absen.rows) return;
+      const selA = document.getElementById('admSwapA');
+      const selB = document.getElementById('admSwapB');
+      if (!selA || !selB) return;
+      const nameA = selA.value, nameB = selB.value;
+      if (!nameA || !nameB || nameA === nameB) {
+        showAdminToast('Pilih 2 karyawan yang berbeda untuk tukar shift.', true);
+        return;
+      }
+      const selIso = ADMIN_STATE.selectedDateIso || getTodayWitaIso();
+      const day = String(Number(selIso.slice(8, 10)));
+      const rowA = absen.rows.find(function (r) { return normName(r.name) === normName(nameA); });
+      const rowB = absen.rows.find(function (r) { return normName(r.name) === normName(nameB); });
+      if (!rowA || !rowB) return;
+      const shA = rowA.shifts[day] || 'OFF';
+      const shB = rowB.shifts[day] || 'OFF';
+      rowA.shifts[day] = shB;
+      rowB.shifts[day] = shA;
+      saveAbsenData(absen);
+      refreshAdminViews();
+      showAdminToast('Tukar shift ' + isoToDmy(selIso) + ' berhasil: ' + rowA.name + ' (' + shB + ') ↔ ' + rowB.name + ' (' + shA + ')!');
+    },
+    jumpToEditShift: function (dateIso) {
+      if (dateIso) ADMIN_STATE.selectedDateIso = dateIso;
+      ADMIN_STATE.activeTab = 'ABSEN';
+      refreshAdminViews();
+      showAdminToast('Menampilkan jadwal absen tanggal ' + isoToDmy(dateIso) + ' — silakan ubah/tukar shift langsung di kolom Jadwal Shift.');
     },
     setAbsenMonthYear: function (m, y) {
       if (!ADMIN_STATE.absenData) return;
