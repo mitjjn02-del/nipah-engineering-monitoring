@@ -919,7 +919,8 @@
         workDays: workDays,
         filledDays: filledDays,
         missingCount: missingDates.length,
-        missingDates: missingDates
+        missingDates: missingDates,
+        missingFcuItems: []
       };
     }).sort(function (a, b) {
       if (b.missingCount !== a.missingCount) return b.missingCount - a.missingCount;
@@ -1486,22 +1487,112 @@
       '</div>';
   }
 
+  function attachMissingFcuToAbsenSummary(absenSum, fcuSum) {
+    if (!absenSum || !fcuSum || !fcuSum.rows) return;
+    const pendingFcu = fcuSum.rows.filter(function (r) {
+      return (r.status === 'TODAY' || r.status === 'OVERDUE') && r.dutyInfo && r.dutyInfo.sameMonth;
+    });
+
+    // Map per nama staf: daftar jadwal PM FCU belum diisi saat staf tsb piket
+    const byStaff = Object.create(null);
+    const byStaffOnSelDate = Object.create(null);
+
+    pendingFcu.forEach(function (r) {
+      const shShort = (r.targetShift || '').replace('SHIFT ', 'S');
+      const dShort = r.dateDisplay ? r.dateDisplay.slice(0, 5) : '';
+      const acNames = r.dutyInfo.acStaff || [];
+      const otherNames = (r.dutyInfo.otherStaff || []).map(function (s) { return s.replace(/\s*\([^)]*\)$/, '').trim(); });
+
+      function pushFor(nm, isPic) {
+        if (!byStaff[nm]) byStaff[nm] = [];
+        byStaff[nm].push({
+          dateIso: r.dateIso,
+          dateShort: dShort,
+          shiftShort: shShort,
+          tenant: r.tenant,
+          isPicAc: isPic
+        });
+        if (r.dateIso === absenSum.selectedDateIso) {
+          if (!byStaffOnSelDate[nm]) byStaffOnSelDate[nm] = [];
+          byStaffOnSelDate[nm].push((isPic ? '⭐ ' : '') + r.tenant);
+        }
+      }
+
+      acNames.forEach(function (nm) { pushFor(nm, true); });
+      otherNames.forEach(function (nm) { pushFor(nm, false); });
+    });
+
+    absenSum.monthlySummary.forEach(function (m) {
+      m.missingFcuItems = byStaff[m.name] || [];
+    });
+    absenSum.dailyRows.forEach(function (dr) {
+      dr.missingFcuToday = byStaffOnSelDate[dr.name] || [];
+    });
+  }
+
+  function formatMissingFcuGroupedHtml(items) {
+    if (!items || !items.length) return '<span style="color:#15803D;">-</span>';
+    const byDate = {};
+    const order = [];
+    items.forEach(function (it) {
+      const k = it.dateShort + ' (' + it.shiftShort + ')';
+      if (!byDate[k]) { byDate[k] = []; order.push(k); }
+      byDate[k].push((it.isPicAc ? '⭐ ' : '') + it.tenant);
+    });
+    return order.map(function (k) {
+      return '<div style="margin-bottom:2px;"><strong>' + escHtml(k) + ':</strong> ' + escHtml(byDate[k].join(', ')) + '</div>';
+    }).join('');
+  }
+
+  function buildMonthlyStaffWaText(m) {
+    const absen = ADMIN_STATE.absenData;
+    const monthLbl = absen ? (MONTH_NAMES_ID[(absen.month || 1) - 1] + ' ' + absen.year) : '';
+    const lines = [
+      'Halo *' + m.name + '* (' + m.jobdesc + '),',
+      'Berikut rekap pengingat pengisian AppSheet bulan *' + monthLbl + '*:'
+    ];
+    if (m.missingDates && m.missingDates.length) {
+      lines.push('');
+      lines.push('📋 *Tanggal Masuk Belum Isi AppSheet (' + m.missingDates.length + ' hari):*');
+      lines.push('• ' + m.missingDates.join(', '));
+    }
+    if (m.missingFcuItems && m.missingFcuItems.length) {
+      const byDate = {};
+      const order = [];
+      m.missingFcuItems.forEach(function (it) {
+        const k = it.dateShort + ' (' + it.shiftShort + ')';
+        if (!byDate[k]) { byDate[k] = []; order.push(k); }
+        byDate[k].push(it.tenant);
+      });
+      lines.push('');
+      lines.push('❄️ *Jadwal PM AC FCU Belum Terinput Saat Piket (' + m.missingFcuItems.length + '):*');
+      order.forEach(function (k) {
+        lines.push('• *' + k + ':* ' + byDate[k].join(', '));
+      });
+    }
+    lines.push('');
+    lines.push('Mohon dibantu melengkapi inputan di AppSheet ya. Terima kasih 🙏');
+    return lines.join('\n');
+  }
+
   function renderAdminControlPage() {
     const container = document.getElementById('viewAdminControl');
     if (!container || !ADMIN_STATE.unlocked) return;
 
     const absenSum = ADMIN_STATE.lastAbsenSummary;
     const fcuSum = ADMIN_STATE.lastFcuSummary;
-    const isAbsen = ADMIN_STATE.activeTab === 'ABSEN';
+    const raw = getLiveRaw();
+    const openCompCount = ((raw && raw.complains) || []).filter(function (c) { return !c.isDone; }).length;
+    const tab = ADMIN_STATE.activeTab;
 
     let html =
       '<div class="admin-card" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;">' +
         '<div>' +
           '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
             '<span class="admin-pill-lock">🛡 MODE ADMIN AKTIF</span>' +
-            '<span style="font-size:15px;font-weight:800;color:#0F172A;">Kontrol Kepatuhan Absen &amp; Jadwal PM AC FCU</span>' +
+            '<span style="font-size:15px;font-weight:800;color:#0F172A;">Kontrol Admin — Absen, PM AC FCU, Input/Edit &amp; DONE Complain</span>' +
           '</div>' +
-          '<div style="font-size:12.5px;color:#64748B;margin-top:4px;">Data upload disimpan lokal di browser Admin (cukup upload 1x sebulan). Tidak pernah tampil di link publik yang dibagikan.</div>' +
+          '<div style="font-size:12.5px;color:#64748B;margin-top:4px;">Area privat khusus Admin (tersembunyi total pada link publik yang dibagikan).</div>' +
         '</div>' +
         '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
           '<button type="button" class="btn-outline" style="padding:7px 12px;font-size:12px;" onclick="window.NipahAdmin.copyPublicLink()">🔗 Salin Link Publik</button>' +
@@ -1509,19 +1600,20 @@
         '</div>' +
       '</div>' +
       '<div class="admin-tabs">' +
-        '<button type="button" class="admin-tab-btn ' + (isAbsen ? 'active' : '') + '" onclick="window.NipahAdmin.setTab(\'ABSEN\')">👥 Cek Absen vs AppSheet' +
-          (absenSum && absenSum.todayMissingList.length ? ' (' + absenSum.todayMissingList.length + ' Belum Isi)' : '') +
+        '<button type="button" class="admin-tab-btn ' + (tab === 'ABSEN' ? 'active' : '') + '" onclick="window.NipahAdmin.setTab(\'ABSEN\')">👥 Cek Absen vs AppSheet' +
+          (absenSum && absenSum.todayMissingList.length ? ' (' + absenSum.todayMissingList.length + ')' : '') +
         '</button>' +
-        '<button type="button" class="admin-tab-btn ' + (!isAbsen ? 'active' : '') + '" onclick="window.NipahAdmin.setTab(\'FCU\')">❄️ Cek Jadwal PM AC FCU' +
-          (fcuSum && fcuSum.pendingTotal ? ' (' + fcuSum.pendingTotal + ' Belum PM)' : '') +
+        '<button type="button" class="admin-tab-btn ' + (tab === 'FCU' ? 'active' : '') + '" onclick="window.NipahAdmin.setTab(\'FCU\')">❄️ Cek Jadwal PM AC FCU' +
+          (fcuSum && fcuSum.pendingTotal ? ' (' + fcuSum.pendingTotal + ')' : '') +
         '</button>' +
+        '<button type="button" class="admin-tab-btn ' + (tab === 'EDITOR' ? 'active' : '') + '" onclick="window.NipahAdmin.setTab(\'EDITOR\')">✏️ Input / Edit Daily Check &amp; Utility Mall</button>' +
+        '<button type="button" class="admin-tab-btn ' + (tab === 'DONE_COMP' ? 'active' : '') + '" onclick="window.NipahAdmin.setTab(\'DONE_COMP\')">✅ DONE-kan Complain (' + openCompCount + ')</button>' +
       '</div>';
 
-    if (isAbsen) {
-      html += renderAbsenTabHtml(absenSum);
-    } else {
-      html += renderFcuTabHtml(fcuSum);
-    }
+    if (tab === 'ABSEN') html += renderAbsenTabHtml(absenSum);
+    else if (tab === 'FCU') html += renderFcuTabHtml(fcuSum);
+    else if (tab === 'EDITOR') html += renderAdminEditorTabHtml();
+    else if (tab === 'DONE_COMP') html += renderAdminDoneComplainTabHtml();
 
     container.innerHTML = html;
   }
@@ -1613,14 +1705,17 @@
               const inputDetail = r.act.total > 0
                 ? ('<strong>' + r.act.total + '</strong> (DC: ' + r.act.dc + ' • PM: ' + r.act.pm + ' • Comp: ' + r.act.comp + ')')
                 : '<span style="color:#94A3B8;">0 input</span>';
-              const actionBtn = (r.isWorking && !r.filled)
+              const fcuNoteHtml = (r.missingFcuToday && r.missingFcuToday.length)
+                ? ('<div style="margin-top:3px;font-size:11px;color:#B91C1C;font-weight:600;">❄️ PM FCU Belum Input: ' + escHtml(r.missingFcuToday.join(', ')) + '</div>')
+                : '';
+              const actionBtn = (r.isWorking && (!r.filled || (r.missingFcuToday && r.missingFcuToday.length)))
                 ? '<button type="button" class="admin-btn-wa admin-btn-sm" onclick="window.NipahAdmin.sendAbsenWaSingle(' + idx + ')">📱 Ingatkan WA</button>'
                 : '<span style="color:#94A3B8;font-size:11px;">-</span>';
               return '<tr class="' + cls + '">' +
                 '<td><strong>' + escHtml(r.name) + '</strong></td>' +
                 '<td>' + escHtml(r.jobdesc) + '</td>' +
                 '<td><span class="admin-badge ' + (r.isWorking ? 'ab-blue' : 'ab-slate') + '">' + escHtml(r.shift) + '</span></td>' +
-                '<td>' + inputDetail + '</td>' +
+                '<td>' + inputDetail + fcuNoteHtml + '</td>' +
                 '<td>' + badge + '</td>' +
                 '<td>' + actionBtn + '</td>' +
               '</tr>';
@@ -1628,20 +1723,29 @@
           '</tbody>' +
         '</table>' +
       '</div>' +
-      '<div style="font-weight:700;font-size:13px;color:#0F172A;margin-bottom:8px;">Rekap Kepatuhan Bulan ' + escHtml(monthLbl) + ' (s/d Hari Ini)</div>' +
+      '<div style="font-weight:700;font-size:13px;color:#0F172A;margin-bottom:8px;">Rekap Kepatuhan Bulan ' + escHtml(monthLbl) + ' (s/d Hari Ini) — Termasuk PM FCU Belum Diisi</div>' +
       '<div class="admin-table-wrap">' +
         '<table class="admin-tbl">' +
-          '<thead><tr><th>Nama Karyawan</th><th>Divisi</th><th>Hari Masuk</th><th>Hari Isi</th><th>Hari Lupa</th><th>Tanggal Belum Isi AppSheet</th></tr></thead>' +
+          '<thead><tr><th>Nama Karyawan</th><th>Divisi</th><th>Masuk</th><th>Isi</th><th>Lupa</th><th>Tanggal Belum Isi AppSheet</th><th>PM FCU Belum Diisi (Sesuai Shift)</th><th>Aksi</th></tr></thead>' +
           '<tbody>' +
-            sum.monthlySummary.map(function (m) {
-              const cls = m.missingCount > 0 ? 'row-miss' : '';
+            sum.monthlySummary.map(function (m, mIdx) {
+              const hasIssue = m.missingCount > 0 || (m.missingFcuItems && m.missingFcuItems.length > 0);
+              const cls = hasIssue ? 'row-miss' : '';
+              const fcuColHtml = ADMIN_STATE.fcuData
+                ? formatMissingFcuGroupedHtml(m.missingFcuItems)
+                : '<span style="color:#94A3B8;font-size:11px;">Upload Jadwal FCU dulu</span>';
+              const waBtn = hasIssue
+                ? '<button type="button" class="admin-btn-wa admin-btn-sm" onclick="window.NipahAdmin.sendMonthlyStaffWa(' + mIdx + ')">📱 WA</button>'
+                : '<span style="color:#94A3B8;font-size:11px;">-</span>';
               return '<tr class="' + cls + '">' +
                 '<td><strong>' + escHtml(m.name) + '</strong></td>' +
                 '<td>' + escHtml(m.jobdesc) + '</td>' +
                 '<td>' + m.workDays + '</td>' +
                 '<td><strong style="color:#15803D;">' + m.filledDays + '</strong></td>' +
                 '<td><span class="admin-badge ' + (m.missingCount > 0 ? 'ab-red' : 'ab-green') + '">' + m.missingCount + ' hari</span></td>' +
-                '<td style="font-size:11.5px;color:#475569;max-width:340px;">' + (m.missingDates.length ? escHtml(m.missingDates.join(', ')) : '<span style="color:#15803D;">Lengkap 100%</span>') + '</td>' +
+                '<td style="font-size:11.5px;color:#475569;max-width:260px;">' + (m.missingDates.length ? escHtml(m.missingDates.join(', ')) : '<span style="color:#15803D;">Lengkap 100%</span>') + '</td>' +
+                '<td style="font-size:11.5px;color:#991B1B;max-width:300px;">' + fcuColHtml + '</td>' +
+                '<td>' + waBtn + '</td>' +
               '</tr>';
             }).join('') +
           '</tbody>' +
@@ -1771,11 +1875,142 @@
     return html;
   }
 
+  function renderAdminEditorTabHtml() {
+    const raw = getLiveRaw();
+    const todayIso = getTodayWitaIso();
+    const umRows = ((raw && raw.utilityMallRows) || []).slice(0, 40);
+    const inspRows = ((raw && raw.inspections) || []).slice(0, 60);
+    const staffOptions = [
+      'HAERIL', 'ABDUL KADIR', 'RIZAL KAWASAN', 'HASAN BASRI', 'ANDI ASDAR',
+      'M ALIF SAPUTRA', 'ACHMAD FADHLY', 'FIRMANSYAH', 'NASRULLAH',
+      'ABDUL RIDWAN SAUD', 'ALDY', 'DAYUNG KUMORO', 'FEBRIYANTO', 'ASRIADI',
+      'SULFIKAR', 'RYAN ARDIANSYAH', 'A MUH AMINUL ASKAR'
+    ];
+    const fungsiOptions = [
+      'AC', 'ELECTRICAL', 'PLUMBING & STP', 'LIFT', 'ESCALATOR', 'GENSET', 'GWT',
+      'CIVIL', 'GAS', 'HYDRANT', 'PUTR', 'UTILITY MALL', 'UTILITY CHILLER'
+    ];
+
+    return '' +
+      '<datalist id="adminStaffDatalist">' + staffOptions.map(function (s) { return '<option value="' + s + '">'; }).join('') + '</datalist>' +
+      '<div class="admin-card">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">' +
+          '<div>' +
+            '<div style="font-size:14.5px;font-weight:800;color:#0F172A;">🏢 Input / Edit Data UTILITY MALL</div>' +
+            '<div style="font-size:12px;color:#64748B;">Otomatis tersimpan ke sheet <strong>UTILITY MALL</strong>, <strong>INSPEKSI</strong>, dan <strong>REKAP SEMUA</strong>.</div>' +
+          '</div>' +
+          '<select id="admUmPicker" onchange="window.NipahAdmin.pickUtilityMall(this.value)" style="padding:7px 10px;border:1px solid #CBD5E1;border-radius:8px;font-size:12.5px;max-width:280px;">' +
+            '<option value="">➕ Input Data Baru UTILITY MALL</option>' +
+            umRows.map(function (r) {
+              return '<option value="' + escHtml(r.id) + '">✏️ Edit: ' + escHtml(r.id) + ' (' + escHtml(r.dateDisplay || '-') + ' • ' + escHtml(r.staffDisplay || '-') + ')</option>';
+            }).join('') +
+          '</select>' +
+        '</div>' +
+        '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:12px;">' +
+          '<div><label style="display:block;font-size:11px;font-weight:700;color:#64748B;margin-bottom:3px;">TANGGAL</label><input id="admUmDate" type="date" value="' + todayIso + '" style="width:100%;padding:7px 9px;border:1px solid #CBD5E1;border-radius:8px;font-size:12.5px;" /></div>' +
+          '<div><label style="display:block;font-size:11px;font-weight:700;color:#64748B;margin-bottom:3px;">ID (KOSONG = AUTO)</label><input id="admUmId" type="text" placeholder="otomatis mis. UTILITY MALL013" style="width:100%;padding:7px 9px;border:1px solid #CBD5E1;border-radius:8px;font-size:12.5px;" /></div>' +
+          '<div><label style="display:block;font-size:11px;font-weight:700;color:#64748B;margin-bottom:3px;">OPERATOR</label><input id="admUmOp" list="adminStaffDatalist" placeholder="Pilih / ketik nama" style="width:100%;padding:7px 9px;border:1px solid #CBD5E1;border-radius:8px;font-size:12.5px;" /></div>' +
+          '<div><label style="display:block;font-size:11px;font-weight:700;color:#64748B;margin-bottom:3px;">SHIFT</label><select id="admUmShift" style="width:100%;padding:7px 9px;border:1px solid #CBD5E1;border-radius:8px;font-size:12.5px;"><option>SHIFT 1</option><option>SHIFT 2</option><option>SHIFT 3</option></select></div>' +
+          '<div><label style="display:block;font-size:11px;font-weight:700;color:#64748B;margin-bottom:3px;">METERAN PDAM</label><input id="admUmPdam" type="text" placeholder="mis. 314418" style="width:100%;padding:7px 9px;border:1px solid #CBD5E1;border-radius:8px;font-size:12.5px;" /></div>' +
+          '<div><label style="display:block;font-size:11px;font-weight:700;color:#64748B;margin-bottom:3px;">PLN (BP)</label><input id="admUmPlnBp" type="text" placeholder="mis. 2430" style="width:100%;padding:7px 9px;border:1px solid #CBD5E1;border-radius:8px;font-size:12.5px;" /></div>' +
+          '<div><label style="display:block;font-size:11px;font-weight:700;color:#64748B;margin-bottom:3px;">PLN (LBP)</label><input id="admUmPlnLbp" type="text" placeholder="mis. 6710" style="width:100%;padding:7px 9px;border:1px solid #CBD5E1;border-radius:8px;font-size:12.5px;" /></div>' +
+          '<div><label style="display:block;font-size:11px;font-weight:700;color:#64748B;margin-bottom:3px;">PLN (TOTAL)</label><input id="admUmPlnTot" type="text" placeholder="otomatis jika kosong" style="width:100%;padding:7px 9px;border:1px solid #CBD5E1;border-radius:8px;font-size:12.5px;" /></div>' +
+          '<div><label style="display:block;font-size:11px;font-weight:700;color:#64748B;margin-bottom:3px;">PLN (KVAR)</label><input id="admUmPlnKvar" type="text" placeholder="mis. 3885" style="width:100%;padding:7px 9px;border:1px solid #CBD5E1;border-radius:8px;font-size:12.5px;" /></div>' +
+          '<div><label style="display:block;font-size:11px;font-weight:700;color:#64748B;margin-bottom:3px;">LEVEL GWT (%)</label><input id="admUmGwt" type="text" placeholder="mis. 95%" style="width:100%;padding:7px 9px;border:1px solid #CBD5E1;border-radius:8px;font-size:12.5px;" /></div>' +
+          '<div><label style="display:block;font-size:11px;font-weight:700;color:#64748B;margin-bottom:3px;">TANGKI RECYCLE (%)</label><input id="admUmRecycle" type="text" placeholder="mis. 70%" style="width:100%;padding:7px 9px;border:1px solid #CBD5E1;border-radius:8px;font-size:12.5px;" /></div>' +
+        '</div>' +
+        '<div style="display:flex;gap:8px;justify-content:flex-end;">' +
+          '<button type="button" class="btn-outline" style="padding:7px 12px;font-size:12.5px;" onclick="window.NipahAdmin.pickUtilityMall(\'\')">Reset Form</button>' +
+          '<button id="btnAdmSaveUm" type="button" class="btn-primary" style="padding:8px 16px;font-size:12.5px;" onclick="window.NipahAdmin.submitUtilityMall()">💾 Simpan UTILITY MALL ke Spreadsheet</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="admin-card">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">' +
+          '<div>' +
+            '<div style="font-size:14.5px;font-weight:800;color:#0F172A;">📋 Input / Edit Data DAILY CHECK / PM (INSPEKSI)</div>' +
+            '<div style="font-size:12px;color:#64748B;">Otomatis tersimpan ke <strong>INSPEKSI</strong>, <strong>REKAP SEMUA</strong>, dan <strong>REKAP DIVISI</strong>.</div>' +
+          '</div>' +
+          '<select id="admInspPicker" onchange="window.NipahAdmin.pickInspeksi(this.value)" style="padding:7px 10px;border:1px solid #CBD5E1;border-radius:8px;font-size:12.5px;max-width:310px;">' +
+            '<option value="">➕ Input Data Baru INSPEKSI</option>' +
+            inspRows.map(function (r) {
+              return '<option value="' + escHtml(r.id) + '">✏️ Edit: ' + escHtml(r.id) + ' (' + escHtml(r.dateDisplay || '-') + ' • ' + escHtml(r.activity) + ' ' + escHtml(r.fungsi) + ')</option>';
+            }).join('') +
+          '</select>' +
+        '</div>' +
+        '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:12px;">' +
+          '<div><label style="display:block;font-size:11px;font-weight:700;color:#64748B;margin-bottom:3px;">TANGGAL</label><input id="admInspDate" type="date" value="' + todayIso + '" style="width:100%;padding:7px 9px;border:1px solid #CBD5E1;border-radius:8px;font-size:12.5px;" /></div>' +
+          '<div><label style="display:block;font-size:11px;font-weight:700;color:#64748B;margin-bottom:3px;">ID (KOSONG = AUTO)</label><input id="admInspId" type="text" placeholder="otomatis 3 digit" style="width:100%;padding:7px 9px;border:1px solid #CBD5E1;border-radius:8px;font-size:12.5px;" /></div>' +
+          '<div><label style="display:block;font-size:11px;font-weight:700;color:#64748B;margin-bottom:3px;">NAMA STAF</label><input id="admInspStaff" list="adminStaffDatalist" placeholder="Pisah koma jika >1 staf" style="width:100%;padding:7px 9px;border:1px solid #CBD5E1;border-radius:8px;font-size:12.5px;" /></div>' +
+          '<div><label style="display:block;font-size:11px;font-weight:700;color:#64748B;margin-bottom:3px;">SHIFT</label><select id="admInspShift" style="width:100%;padding:7px 9px;border:1px solid #CBD5E1;border-radius:8px;font-size:12.5px;"><option>SHIFT 1</option><option>SHIFT 2</option><option>SHIFT 3</option></select></div>' +
+          '<div><label style="display:block;font-size:11px;font-weight:700;color:#64748B;margin-bottom:3px;">AKTIVITAS</label><select id="admInspAkt" style="width:100%;padding:7px 9px;border:1px solid #CBD5E1;border-radius:8px;font-size:12.5px;"><option>DAILY CHECK</option><option>PM</option><option>COMPLAIN</option></select></div>' +
+          '<div><label style="display:block;font-size:11px;font-weight:700;color:#64748B;margin-bottom:3px;">JENIS AKTIVITAS</label><select id="admInspJenis" style="width:100%;padding:7px 9px;border:1px solid #CBD5E1;border-radius:8px;font-size:12.5px;">' + fungsiOptions.map(function (f) { return '<option>' + f + '</option>'; }).join('') + '</select></div>' +
+          '<div><label style="display:block;font-size:11px;font-weight:700;color:#64748B;margin-bottom:3px;">LOKASI / TENANT</label><input id="admInspUnit" type="text" placeholder="mis. Chiller Mall / Gramedia" style="width:100%;padding:7px 9px;border:1px solid #CBD5E1;border-radius:8px;font-size:12.5px;" /></div>' +
+          '<div><label style="display:block;font-size:11px;font-weight:700;color:#64748B;margin-bottom:3px;">LANTAI / GEDUNG</label><input id="admInspLok" type="text" placeholder="mis. GF F / Basement" style="width:100%;padding:7px 9px;border:1px solid #CBD5E1;border-radius:8px;font-size:12.5px;" /></div>' +
+          '<div><label style="display:block;font-size:11px;font-weight:700;color:#64748B;margin-bottom:3px;">JAM MULAI</label><input id="admInspJam" type="text" placeholder="mis. 09:00:00" style="width:100%;padding:7px 9px;border:1px solid #CBD5E1;border-radius:8px;font-size:12.5px;" /></div>' +
+          '<div style="grid-column:1 / -1;"><label style="display:block;font-size:11px;font-weight:700;color:#64748B;margin-bottom:3px;">CATATAN / TEMUAN</label><input id="admInspCat" type="text" placeholder="Keterangan pekerjaan / catatan" style="width:100%;padding:7px 9px;border:1px solid #CBD5E1;border-radius:8px;font-size:12.5px;" /></div>' +
+        '</div>' +
+        '<div style="display:flex;gap:8px;justify-content:flex-end;">' +
+          '<button type="button" class="btn-outline" style="padding:7px 12px;font-size:12.5px;" onclick="window.NipahAdmin.pickInspeksi(\'\')">Reset Form</button>' +
+          '<button id="btnAdmSaveInsp" type="button" class="btn-primary" style="padding:8px 16px;font-size:12.5px;" onclick="window.NipahAdmin.submitInspeksi()">💾 Simpan INSPEKSI ke Spreadsheet</button>' +
+        '</div>' +
+      '</div>';
+  }
+
+  function renderAdminDoneComplainTabHtml() {
+    const raw = getLiveRaw();
+    const openList = ((raw && raw.complains) || []).filter(function (c) { return !c.isDone; })
+      .sort(function (a, b) { return String(a.dateIso || '').localeCompare(String(b.dateIso || '')); });
+
+    let html =
+      '<div class="admin-card">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">' +
+          '<div>' +
+            '<div style="font-size:14.5px;font-weight:800;color:#0F172A;">✅ Selesaikan (DONE-kan) Complain Langsung dari Web</div>' +
+            '<div style="font-size:12px;color:#64748B;">Klik <strong>Tandai DONE</strong> untuk langsung memperbarui status ke <strong>DONE</strong> di sheet <strong>COMPLAIN_TEMUAN</strong> &amp; <strong>INSPEKSI</strong>.</div>' +
+          '</div>' +
+          '<span class="admin-badge ab-red">' + openList.length + ' Complain Belum Done</span>' +
+        '</div>';
+
+    if (!openList.length) {
+      html += '<div style="text-align:center;padding:28px;color:#15803D;font-weight:700;">🎉 Semua Complain sudah berstatus DONE!</div></div>';
+      return html;
+    }
+
+    html +=
+      '<div class="admin-table-wrap">' +
+        '<table class="admin-tbl">' +
+          '<thead><tr><th>Tanggal</th><th>ID</th><th>Fungsi</th><th>Lokasi &amp; Temuan</th><th>Alasan / Catatan</th><th>Tindakan Penyelesaian</th><th>Aksi</th></tr></thead>' +
+          '<tbody>' +
+            openList.map(function (c) {
+              const safeId = escHtml(c.id);
+              const inpId = 'admDoneTind_' + c.id.replace(/[^a-zA-Z0-9]/g, '_');
+              return '<tr class="row-miss">' +
+                '<td style="white-space:nowrap;"><strong>' + escHtml(c.dateDisplay || '-') + '</strong></td>' +
+                '<td style="white-space:nowrap;"><strong>' + safeId + '</strong></td>' +
+                '<td><span class="admin-badge ab-blue">' + escHtml(c.fungsi || '-') + '</span></td>' +
+                '<td style="min-width:200px;"><strong>' + escHtml(c.lokasi || '-') + '</strong> (' + escHtml(c.lantai || '-') + ')<div style="font-size:11.5px;color:#334155;">' + escHtml(c.temuan || '-') + '</div></td>' +
+                '<td style="font-size:11.5px;color:#64748B;max-width:190px;">' + escHtml(c.alasanBelumDone || c.catatanSerahTerima || '-') + '</td>' +
+                '<td style="min-width:170px;"><input id="' + inpId + '" type="text" value="' + escHtml(c.tindakan || '') + '" placeholder="Ketik tindakan selesai..." style="width:100%;padding:5px 8px;border:1px solid #CBD5E1;border-radius:7px;font-size:12px;" /></td>' +
+                '<td style="white-space:nowrap;">' +
+                  '<button type="button" class="admin-btn-wa admin-btn-sm" onclick="window.NipahAdmin.quickDoneComplain(\'' + safeId + '\',\'' + inpId + '\')">✅ DONE</button> ' +
+                  '<button type="button" class="btn-outline admin-btn-sm" onclick="openComplainModal(\'' + safeId + '\')">✏️</button>' +
+                '</td>' +
+              '</tr>';
+            }).join('') +
+          '</tbody>' +
+        '</table>' +
+      '</div>' +
+    '</div>';
+
+    return html;
+  }
+
   function refreshAdminViews() {
     if (!ADMIN_STATE.unlocked) return;
     mountAdminUI();
     ADMIN_STATE.lastAbsenSummary = evaluateAbsenCompliance();
     ADMIN_STATE.lastFcuSummary = evaluateFcuSchedule();
+    attachMissingFcuToAbsenSummary(ADMIN_STATE.lastAbsenSummary, ADMIN_STATE.lastFcuSummary);
     renderAdminDashboardBanner();
     if (typeof STATE !== 'undefined' && STATE.activeView === 'ADMIN_CONTROL') {
       renderAdminControlPage();
@@ -1844,6 +2079,18 @@
       };
       wrappedApply.__adminWrapped = true;
       global.applyFilters = wrappedApply;
+    }
+
+    // 4. Hook postAppsScriptDirect agar otomatis menyertakan adminPinHash saat Mode Admin aktif
+    if (global.NipahDirectClient && typeof global.NipahDirectClient.postAppsScriptDirect === 'function' && !global.NipahDirectClient.postAppsScriptDirect.__adminWrapped) {
+      const origPost = global.NipahDirectClient.postAppsScriptDirect;
+      const wrappedPost = function (action, payload, overrideUrl) {
+        const merged = Object.assign({}, payload || {});
+        if (ADMIN_STATE.unlocked) merged.adminPinHash = ADMIN_PIN_HASH;
+        return origPost.call(this, action, merged, overrideUrl);
+      };
+      wrappedPost.__adminWrapped = true;
+      global.NipahDirectClient.postAppsScriptDirect = wrappedPost;
     }
   }
 
@@ -1969,6 +2216,121 @@
       if (!sum) return;
       const row = sum.rows.find(function (r) { return r.no === schedNo; });
       if (row) openWhatsAppText(buildFcuWaText(row));
+    },
+    sendMonthlyStaffWa: function (mIdx) {
+      const sum = ADMIN_STATE.lastAbsenSummary;
+      if (!sum || !sum.monthlySummary[mIdx]) return;
+      openWhatsAppText(buildMonthlyStaffWaText(sum.monthlySummary[mIdx]));
+    },
+    pickUtilityMall: function (idVal) {
+      const raw = getLiveRaw();
+      const row = idVal ? ((raw && raw.utilityMallRows) || []).find(function (r) { return r.id === idVal; }) : null;
+      const setV = function (id, v) { const el = document.getElementById(id); if (el) el.value = v || ''; };
+      setV('admUmDate', row && row.dateIso ? row.dateIso : getTodayWitaIso());
+      setV('admUmId', row ? row.id : '');
+      setV('admUmOp', row ? (row.staffDisplay || '') : '');
+      setV('admUmShift', row && row.shift ? row.shift : 'SHIFT 1');
+      setV('admUmPdam', row ? row.pdam : '');
+      setV('admUmPlnBp', row ? row.plnBp : '');
+      setV('admUmPlnLbp', row ? row.plnLbp : '');
+      setV('admUmPlnTot', row ? row.plnTotal : '');
+      setV('admUmPlnKvar', row ? row.plnKvar : '');
+      setV('admUmGwt', row ? row.gwt : '');
+      setV('admUmRecycle', row ? row.recycle : '');
+      const picker = document.getElementById('admUmPicker');
+      if (picker && !idVal) picker.value = '';
+    },
+    submitUtilityMall: async function () {
+      const btn = document.getElementById('btnAdmSaveUm');
+      const getV = function (id) { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
+      const payload = {
+        dateIso: getV('admUmDate') || getTodayWitaIso(),
+        id: getV('admUmId'),
+        operator: getV('admUmOp'),
+        shift: getV('admUmShift') || 'SHIFT 1',
+        pdam: getV('admUmPdam'),
+        plnBp: getV('admUmPlnBp'),
+        plnLbp: getV('admUmPlnLbp'),
+        plnTotal: getV('admUmPlnTot'),
+        plnKvar: getV('admUmPlnKvar'),
+        gwt: getV('admUmGwt'),
+        recycle: getV('admUmRecycle')
+      };
+      if (!payload.operator) { showAdminToast('Nama Operator wajib diisi!', true); return; }
+      if (btn) { btn.disabled = true; btn.textContent = 'Menyimpan...'; }
+      try {
+        const res = await global.NipahDirectClient.postAppsScriptDirect('saveUtilityMall', payload);
+        if (!res || !res.ok) throw new Error((res && res.error) || 'Gagal menyimpan ke Spreadsheet.');
+        showAdminToast(res.message || 'Data UTILITY MALL berhasil disimpan!');
+        if (typeof global.fetchLiveData === 'function') await global.fetchLiveData(true);
+      } catch (err) {
+        showAdminToast('Error: ' + (err && err.message ? err.message : err), true);
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '💾 Simpan UTILITY MALL ke Spreadsheet'; }
+      }
+    },
+    pickInspeksi: function (idVal) {
+      const raw = getLiveRaw();
+      const row = idVal ? ((raw && raw.inspections) || []).find(function (r) { return r.id === idVal; }) : null;
+      const setV = function (id, v) { const el = document.getElementById(id); if (el) el.value = v || ''; };
+      setV('admInspDate', row && row.dateIso ? row.dateIso : getTodayWitaIso());
+      setV('admInspId', row ? row.id : '');
+      setV('admInspStaff', row ? (row.staffDisplay || (row.staffList || []).join(' , ')) : '');
+      setV('admInspShift', row && row.shift ? row.shift : 'SHIFT 1');
+      setV('admInspAkt', row && row.activity ? row.activity : 'DAILY CHECK');
+      setV('admInspJenis', row && row.fungsi ? row.fungsi : 'AC');
+      setV('admInspUnit', row ? row.unit : '');
+      setV('admInspLok', row ? row.lokasi : '');
+      setV('admInspJam', row ? row.time : '');
+      setV('admInspCat', row ? row.catatan : '');
+      const picker = document.getElementById('admInspPicker');
+      if (picker && !idVal) picker.value = '';
+    },
+    submitInspeksi: async function () {
+      const btn = document.getElementById('btnAdmSaveInsp');
+      const getV = function (id) { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
+      const payload = {
+        dateIso: getV('admInspDate') || getTodayWitaIso(),
+        id: getV('admInspId'),
+        staff: getV('admInspStaff'),
+        shift: getV('admInspShift') || 'SHIFT 1',
+        aktivitas: getV('admInspAkt') || 'DAILY CHECK',
+        jenisAktivitas: getV('admInspJenis') || 'AC',
+        unit: getV('admInspUnit'),
+        lokasi: getV('admInspLok'),
+        jamMulai: getV('admInspJam'),
+        catatan: getV('admInspCat')
+      };
+      if (!payload.staff) { showAdminToast('Nama Staf wajib diisi!', true); return; }
+      if (btn) { btn.disabled = true; btn.textContent = 'Menyimpan...'; }
+      try {
+        const res = await global.NipahDirectClient.postAppsScriptDirect('saveInspeksi', payload);
+        if (!res || !res.ok) throw new Error((res && res.error) || 'Gagal menyimpan ke Spreadsheet.');
+        showAdminToast(res.message || 'Data INSPEKSI berhasil disimpan!');
+        if (typeof global.fetchLiveData === 'function') await global.fetchLiveData(true);
+      } catch (err) {
+        showAdminToast('Error: ' + (err && err.message ? err.message : err), true);
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '💾 Simpan INSPEKSI ke Spreadsheet'; }
+      }
+    },
+    quickDoneComplain: async function (compId, tindakanInputId) {
+      const el = document.getElementById(tindakanInputId);
+      const tindakan = el ? el.value.trim() : '';
+      if (!confirm('Tandai Complain ' + compId + ' sebagai DONE di Spreadsheet?')) return;
+      try {
+        showAdminToast('Memperbarui ' + compId + ' ke DONE...');
+        const res = await global.NipahDirectClient.postAppsScriptDirect('updateComplain', {
+          id: compId,
+          status: 'DONE',
+          tindakan: tindakan || 'Selesai ditindaklanjuti (Admin Web)'
+        });
+        if (!res || !res.ok) throw new Error((res && res.error) || 'Gagal memperbarui status Complain.');
+        showAdminToast(res.message || ('Complain ' + compId + ' berhasil ditandai DONE!'));
+        if (typeof global.fetchLiveData === 'function') await global.fetchLiveData(true);
+      } catch (err) {
+        showAdminToast('Error: ' + (err && err.message ? err.message : err), true);
+      }
     }
   };
 
