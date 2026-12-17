@@ -11,7 +11,7 @@
 
   // Opsional: isi URL Web App Apps Script (/exec) di sini lalu commit ke GitHub
   // agar SELURUH perangkat (HP/Laptop) otomatis tersambung write-back tanpa setup manual!
-  const DEFAULT_APPS_SCRIPT_URL = '';
+  const DEFAULT_APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxmsnRFjJvp1nS-NvS_b_uvcT0bWvyzU8VanHOlo5Op92GrgNm3_izXo2xi8KlEJC8/exec';
 
   const SPREADSHEET_ID = '1vXKVv3U5PhGMDSSQ1BKaEpH_0xX2wv2Xm1XqLIryGDU';
   const APP_TITLE = 'NIPAH ENGINEERING — OPERATIONAL ENGINEERING MONITORING';
@@ -72,6 +72,15 @@
       ]
     }
   };
+  
+
+  // Spreadsheet Log Operasional Genset & Chiller (terpisah)
+  const LOG_GC_SPREADSHEET_ID = '1Cqh9ExCfD7TdsktOv6msg399ZE8Sg_BTQXlXkXG2IxI';
+  const LOG_GC_TABS = [
+    { key: 'LOG_GENSET', name: 'LOG GENSET', gid: '0', kind: 'log' },
+    { key: 'LOG_CHILLER', name: 'LOG CHILLER', gid: '84274614', kind: 'log' }
+  ];
+
 
   function getArchiveYearSelection() {
     try {
@@ -394,9 +403,11 @@
       if (!cfg || !cfg.id) return Promise.resolve([]);
       return Promise.all(cfg.tabs.map(function (t) { return fetchTabCsv(t, cfg.id); }));
     }));
-    const results = await Promise.all([activePromise, archivePromise]);
+    const logGcPromise = Promise.all(LOG_GC_TABS.map(function (t) { return fetchTabCsv(t, LOG_GC_SPREADSHEET_ID); }));
+    const results = await Promise.all([activePromise, archivePromise, logGcPromise]);
     const fetchedList = results[0];
     const archiveYearGroups = results[1];
+    const logGcList = results[2] || [];
 
     const byKey = {};
     let tabsOk = 0;
@@ -820,6 +831,50 @@
       return b.dateIso !== a.dateIso ? (b.dateIso || '').localeCompare(a.dateIso || '') : (b._order || 0) - (a._order || 0);
     });
 
+    function parseLogSheetTab(tabData) {
+      const headers = (tabData && tabData.headers ? tabData.headers : []).map(function (h) { return String(h || '').trim(); }).filter(function (h, idx, arr) {
+        return h !== '' || idx < arr.length;
+      });
+      while (headers.length && !headers[headers.length - 1]) headers.pop();
+      if (!headers.length) return { headers: [], rows: [] };
+      const cDate = findCol(headers, ['tanggal', 'tgl', 'date']);
+      const cId = findCol(headers, ['id', 'kode']);
+      const rawRows = (tabData && tabData.rows) ? tabData.rows : [];
+      const out = [];
+      for (let i = 0; i < rawRows.length; i++) {
+        const row = rawRows[i] || [];
+        const cells = headers.map(function (_h, colIdx) {
+          return String(row[colIdx] !== undefined ? row[colIdx] : '').trim();
+        });
+        const nonEmpty = cells.some(function (v) { return v !== ''; });
+        if (!nonEmpty) continue;
+        const rawDate = cDate !== -1 ? cells[cDate] : '';
+        const parsedDate = rawDate ? parseAndFixDate(rawDate, todayStamp, todayParts) : null;
+        if (parsedDate && cDate !== -1) cells[cDate] = parsedDate.display;
+        const idVal = cId !== -1 ? normalizeId(cells[cId]) : normalizeId(cells[0]);
+        out.push({
+          id: idVal || ('ROW-' + (i + 1)),
+          dateIso: parsedDate ? parsedDate.iso : '',
+          dateDisplay: parsedDate ? parsedDate.display : rawDate,
+          cells: cells,
+          searchText: cells.join(' ').toLowerCase(),
+          _order: i
+        });
+      }
+      out.sort(function (a, b) {
+        return b.dateIso !== a.dateIso ? (b.dateIso || '').localeCompare(a.dateIso || '') : (b._order || 0) - (a._order || 0);
+      });
+      return {
+        headers: headers,
+        rows: out.map(function (r) {
+          return { id: r.id, dateIso: r.dateIso, dateDisplay: r.dateDisplay, cells: r.cells, searchText: r.searchText };
+        })
+      };
+    }
+
+    const parsedLogGenset = parseLogSheetTab(logGcList.find(function (x) { return x && x.tab && x.tab.key === 'LOG_GENSET'; }));
+    const parsedLogChiller = parseLogSheetTab(logGcList.find(function (x) { return x && x.tab && x.tab.key === 'LOG_CHILLER'; }));
+
     const strictYearFilter = (/^\d{4}$/.test(selYear)) ? (selYear + '-') : '';
     const matchStrictYear = function (r) { return !!(r && r.dateIso && r.dateIso.indexOf(strictYearFilter) === 0); };
     const finalInspections = strictYearFilter ? inspections.filter(matchStrictYear) : inspections;
@@ -834,6 +889,10 @@
     const finalUtilityChillerRows = strictYearFilter ? utilityChillerRows.filter(matchStrictYear) : utilityChillerRows;
     const finalPutrRows = strictYearFilter ? putrRows.filter(matchStrictYear) : putrRows;
     const finalGensetFuelEvents = strictYearFilter ? gensetFuelEvents.filter(matchStrictYear) : gensetFuelEvents;
+    
+    const finalLogGenset = { headers: parsedLogGenset.headers, rows: strictYearFilter ? parsedLogGenset.rows.filter(matchStrictYear) : parsedLogGenset.rows };
+    const finalLogChiller = { headers: parsedLogChiller.headers, rows: strictYearFilter ? parsedLogChiller.rows.filter(matchStrictYear) : parsedLogChiller.rows };
+
 
     const tankFuel = buildTankFuel(finalUtilityMallRows, finalHydrantRows, finalGensetFuelEvents, finalGasRows);
 
@@ -859,7 +918,9 @@
       specialized: {
         gas: finalGasRows, hydrant: finalHydrantRows, utilityMall: finalUtilityMallRows,
         utilityChiller: finalUtilityChillerRows, putr: finalPutrRows
-      }
+      },
+      logGenset: finalLogGenset,
+      logChiller: finalLogChiller
     };
   }
 
