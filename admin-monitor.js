@@ -21,6 +21,7 @@
   const KEY_EXCLUDE_NON_TECH = 'nipah_admin_excl_nontech_v1';
   const KEY_FCU_EXEMPT = 'nipah_admin_fcu_exempt_v1';
   const KEY_FCU_AC_ONLY = 'nipah_admin_fcu_ac_only_v1';
+  const KEY_FCU_TARGET_MODE = 'nipah_admin_fcu_target_mode_v1';
 
   const MONTH_NAMES_ID = [
     'JANUARI', 'FEBRUARI', 'MARET', 'APRIL', 'MEI', 'JUNI',
@@ -35,6 +36,7 @@
     complainFilter: 'OPEN', // OPEN | ALL
     excludeNonTech: true,
     fcuAcOnly: false,
+    fcuTargetMode: 'UNIT', // 'UNIT' (kolom Jumlah Unit) | 'PHASE' (kolom Jenis FCU / Phase)
     fcuExemptMap: {},
     absenData: null,
     fcuData: null,
@@ -142,6 +144,8 @@
       const excl = localStorage.getItem(KEY_EXCLUDE_NON_TECH);
       ADMIN_STATE.excludeNonTech = excl === null ? true : (excl === '1');
       ADMIN_STATE.fcuAcOnly = localStorage.getItem(KEY_FCU_AC_ONLY) === '1';
+      const savedTargetMode = localStorage.getItem(KEY_FCU_TARGET_MODE);
+      ADMIN_STATE.fcuTargetMode = (savedTargetMode === 'PHASE') ? 'PHASE' : 'UNIT';
       const rawExempt = localStorage.getItem(KEY_FCU_EXEMPT);
       ADMIN_STATE.fcuExemptMap = rawExempt ? (JSON.parse(rawExempt) || {}) : {};
       const rawAbsen = localStorage.getItem(KEY_ABSEN);
@@ -1069,33 +1073,68 @@
       return Math.abs(Math.round((a - b) / 86400000));
     }
 
-    // Track pemakaian ID inspeksi untuk tenant yang muncul lebih dari 1 kali (mis. Uniqlo / H&M / Azko)
+    function getFcuTargetRequirement(sched) {
+      const mode = ADMIN_STATE.fcuTargetMode === 'PHASE' ? 'PHASE' : 'UNIT';
+      if (mode === 'PHASE') {
+        const mPhase = String(sched.jenisFcu || '').match(/(\d+)\s*phase/i);
+        const cnt = mPhase ? Math.max(1, Number(mPhase[1]) || 1) : 1;
+        return { count: cnt, label: 'Phase' };
+      }
+      const cnt = Math.max(1, Number(sched.jumlahUnit) || 1);
+      return { count: cnt, label: 'Unit' };
+    }
+
+    // Track pemakaian ID inspeksi untuk tenant yang muncul lebih dari 1 kali (mis. Uniqlo / H&M / Azko / KBS)
+    // agar 1 ID inputan AppSheet tidak terhitung ganda pada dua tanggal jadwal yang berbeda
     const tenantOccCount = {};
     fcu.rows.forEach(function (r) {
       const k = normTenant(r.tenant.replace(/\([^)]*\)/g, ' '));
       tenantOccCount[k] = (tenantOccCount[k] || 0) + 1;
     });
+    const usedInspIdsByTenant = {};
 
-    let doneCount = 0, todayPendingCount = 0, overdueCount = 0, upcomingCount = 0;
+    let doneCount = 0, todayPendingCount = 0, overdueCount = 0, upcomingCount = 0, partialCount = 0;
 
     const evaluatedRows = fcu.rows.map(function (sched) {
       const aliases = extractTenantAliases(sched.tenant);
       const baseKey = normTenant(sched.tenant.replace(/\([^)]*\)/g, ' '));
       const isMultiScheduleTenant = (tenantOccCount[baseKey] || 0) > 1;
+      const reqInfo = getFcuTargetRequirement(sched);
+      const requiredCount = reqInfo.count;
+      const unitLabel = reqInfo.label;
 
-      // Cari kecocokan PM AC di AppSheet
-      const matched = pmAcList.filter(function (insp) {
+      if (!usedInspIdsByTenant[baseKey]) usedInspIdsByTenant[baseKey] = new Set();
+      const usedSet = usedInspIdsByTenant[baseKey];
+
+      // Cari kecocokan PM AC di AppSheet (prioritaskan tanggal tepat sama dulu)
+      const candidates = pmAcList.filter(function (insp) {
         if (!insp.dateIso) return false;
+        if (isMultiScheduleTenant && usedSet.has(insp.id)) return false;
         const diff = dayDiff(sched.dateIso, insp.dateIso);
-        // Untuk tenant jadwal berulang (Uniqlo, Azko, H&M, KBS), cocokkan yang dekat tanggal jadwal (±3 hari);
-        // untuk tenant 1x sebulan, cocokkan di bulan yang sama (atau ±3 hari).
-        const dateOk = isMultiScheduleTenant ? (diff <= 3) : (insp.dateIso.indexOf(ymPrefix) === 0 || diff <= 3);
+        const dateOk = isMultiScheduleTenant ? (diff <= 2) : (insp.dateIso.indexOf(ymPrefix) === 0 || diff <= 3);
         if (!dateOk) return false;
         return tenantMatchesText(aliases, insp.unit, insp.lokasi, insp.catatan);
+      }).sort(function (a, b) {
+        return dayDiff(sched.dateIso, a.dateIso) - dayDiff(sched.dateIso, b.dateIso);
       });
 
+      let matched = candidates;
+      if (isMultiScheduleTenant && candidates.length > requiredCount) {
+        // Ambil tepat sejumlah target untuk jadwal ini (kecuali semua ada di tanggal yang sama persis)
+        const exactSameDay = candidates.filter(function (c) { return c.dateIso === sched.dateIso; });
+        matched = exactSameDay.length >= requiredCount ? exactSameDay.slice(0, requiredCount) : candidates.slice(0, requiredCount);
+      }
+      if (isMultiScheduleTenant) {
+        matched.forEach(function (m) { usedSet.add(m.id); });
+      }
+
+      const matchedCount = matched.length;
+      const remainingCount = Math.max(0, requiredCount - matchedCount);
+      const isPartial = matchedCount > 0 && remainingCount > 0;
+      if (isPartial) partialCount++;
+
       let status = 'UPCOMING';
-      if (matched.length > 0) {
+      if (remainingCount === 0) {
         status = 'DONE';
         doneCount++;
       } else if (sched.dateIso === todayIso) {
@@ -1116,7 +1155,11 @@
         status: status,
         targetShift: targetShift,
         dutyInfo: dutyInfo,
-        matchedCount: matched.length,
+        requiredCount: requiredCount,
+        unitLabel: unitLabel,
+        matchedCount: matchedCount,
+        remainingCount: remainingCount,
+        isPartial: isPartial,
         matchedIds: matched.map(function (m) { return m.id; }),
         matchedDates: Array.from(new Set(matched.map(function (m) { return m.dateDisplay; }))),
         matchedStaff: Array.from(new Set(matched.reduce(function (acc, m) { return acc.concat(m.staffList || []); }, [])))
@@ -1129,7 +1172,9 @@
       todayPendingCount: todayPendingCount,
       overdueCount: overdueCount,
       upcomingCount: upcomingCount,
+      partialCount: partialCount,
       pendingTotal: todayPendingCount + overdueCount,
+      targetMode: ADMIN_STATE.fcuTargetMode === 'PHASE' ? 'PHASE' : 'UNIT',
       rows: evaluatedRows
     };
   }
@@ -1216,18 +1261,29 @@
       } else if (singleRow.targetShift) {
         staffLines = '\n👷 *Shift Jadwal:* ' + singleRow.targetShift;
       }
+      const progressTxt = singleRow.isPartial
+        ? ('BARU ' + singleRow.matchedCount + '/' + singleRow.requiredCount + ' ' + singleRow.unitLabel.toUpperCase() + ' (MASIH ADA ' + singleRow.remainingCount + ' ' + singleRow.unitLabel.toUpperCase() + ' BELUM DIINPUT)')
+        : (singleRow.requiredCount > 1
+          ? ('BELUM TERINPUT (0/' + singleRow.requiredCount + ' ' + singleRow.unitLabel.toUpperCase() + ')')
+          : 'BELUM TERINPUT (PM AC)');
       return '❄️ *PENGINGAT JADWAL PM AC FCU*\n' +
         'Tenant: *' + singleRow.tenant + '* (' + singleRow.jumlahUnit + ' Unit, ' + singleRow.lantai + ' / ' + singleRow.gedung + ', ' + singleRow.jenisFcu + ')\n' +
         'Jadwal: *' + singleRow.dateDisplay + '* (' + singleRow.sesi + ' ' + singleRow.jam + ')' +
         staffLines + '\n' +
-        'Status di AppSheet: *BELUM TERINPUT (PM AC)*\n' +
-        'Mohon tim bertugas segera melaksanakan / menginput laporan PM AC ke AppSheet. Terima kasih 🙏';
+        'Status di AppSheet: *' + progressTxt + '*\n' +
+        'Mohon tim bertugas segera melengkapi inputan PM AC ke AppSheet. Terima kasih 🙏';
     }
 
     const todayList = sum.rows.filter(function (r) { return r.status === 'TODAY'; });
     const overdueList = sum.rows.filter(function (r) { return r.status === 'OVERDUE'; });
     if (!todayList.length && !overdueList.length) {
-      return '✅ Seluruh jadwal PM AC FCU s/d *' + todayDmy + '* sudah terinput di AppSheet!';
+      return '✅ Seluruh jadwal PM AC FCU s/d *' + todayDmy + '* sudah terinput lengkap di AppSheet!';
+    }
+
+    function fmtShortfall(r) {
+      if (r.isPartial) return ' — *baru ' + r.matchedCount + '/' + r.requiredCount + ' (kurang ' + r.remainingCount + ' ' + r.unitLabel + ')*';
+      if (r.requiredCount > 1) return ' — *(0/' + r.requiredCount + ' ' + r.unitLabel + ')*';
+      return '';
     }
 
     function fmtDutyShort(r) {
@@ -1241,22 +1297,22 @@
     }
 
     const lines = [
-      '❄️ *LAPORAN JADWAL PM AC FCU BELUM TERINPUT APPSHEET*',
+      '❄️ *LAPORAN JADWAL PM AC FCU BELUM LENGKAP / BELUM TERINPUT APPSHEET*',
       '*NIPAH ENGINEERING* | Update: *' + todayDmy + '*',
-      'Total Belum Input: *' + (todayList.length + overdueList.length) + ' Jadwal* (' + todayList.length + ' Hari Ini • ' + overdueList.length + ' Terlewat)',
+      'Total Belum Lengkap: *' + (todayList.length + overdueList.length) + ' Jadwal* (' + todayList.length + ' Hari Ini • ' + overdueList.length + ' Terlewat)',
       ''
     ];
     if (todayList.length) {
       lines.push('⏰ *JADWAL HARI INI (' + todayList.length + '):*');
       todayList.forEach(function (r, i) {
-        lines.push((i + 1) + '. *' + r.tenant + '* — ' + r.sesi + ' (' + r.jam + ') | ' + r.jumlahUnit + ' Unit • ' + r.lantai + '/' + r.gedung + fmtDutyShort(r));
+        lines.push((i + 1) + '. *' + r.tenant + '* — ' + r.sesi + ' (' + r.jam + ') | ' + r.jumlahUnit + ' Unit • ' + r.lantai + '/' + r.gedung + fmtShortfall(r) + fmtDutyShort(r));
       });
       lines.push('');
     }
     if (overdueList.length) {
-      lines.push('🔴 *TERLEWAT / BELUM INPUT (' + overdueList.length + '):*');
+      lines.push('🔴 *TERLEWAT / BELUM LENGKAP (' + overdueList.length + '):*');
       overdueList.slice(0, 25).forEach(function (r, i) {
-        lines.push((i + 1) + '. *[' + r.dateDisplay + '] ' + r.tenant + '* — ' + r.jumlahUnit + ' Unit • ' + r.lantai + '/' + r.gedung + fmtDutyShort(r));
+        lines.push((i + 1) + '. *[' + r.dateDisplay + '] ' + r.tenant + '* — ' + r.jumlahUnit + ' Unit • ' + r.lantai + '/' + r.gedung + fmtShortfall(r) + fmtDutyShort(r));
       });
       if (overdueList.length > 25) lines.push('... dan ' + (overdueList.length - 25) + ' jadwal lainnya.');
       lines.push('');
@@ -1587,18 +1643,23 @@
 
         const dShort = r.dateDisplay ? r.dateDisplay.slice(0, 5) : '';
         const shShort = staffShift.replace('SHIFT ', 'S');
+        const remainSuffix = r.isPartial
+          ? (' (baru ' + r.matchedCount + '/' + r.requiredCount + ' — kurang ' + r.remainingCount + ' ' + r.unitLabel + ')')
+          : (r.requiredCount > 1 ? (' (0/' + r.requiredCount + ' ' + r.unitLabel + ')') : '');
         items.push({
           dateIso: r.dateIso,
           dateShort: dShort,
           shiftShort: shShort,
           tenant: r.tenant,
+          remainSuffix: remainSuffix,
+          isPartial: r.isPartial,
           isPicAc: isAcStaff,
           globallyUnfilled: true
         });
 
         if (r.dateIso === absenSum.selectedDateIso) {
           if (!byStaffOnSelDate[m.name]) byStaffOnSelDate[m.name] = [];
-          byStaffOnSelDate[m.name].push((isAcStaff ? '⭐ ' : '') + r.tenant);
+          byStaffOnSelDate[m.name].push((isAcStaff ? '⭐ ' : '') + r.tenant + remainSuffix);
         }
       });
 
@@ -1619,9 +1680,9 @@
     items.forEach(function (it) {
       const k = it.dateShort + ' (' + it.shiftShort + ')';
       if (!byDate[k]) { byDate[k] = []; order.push(k); }
-      const tag = it.globallyUnfilled
-        ? '<span style="color:#B91C1C;font-weight:600;">' + (it.isPicAc ? '⭐ ' : '') + escHtml(it.tenant) + '</span>'
-        : '<span style="color:#B45309;" title="Sudah diinput rekan lain, nama staf ini belum tercantum">' + (it.isPicAc ? '⭐ ' : '') + escHtml(it.tenant) + ' <em>(rekan sudah isi)</em></span>';
+      const tag = it.isPartial
+        ? '<span style="color:#B45309;font-weight:600;">' + (it.isPicAc ? '⭐ ' : '') + escHtml(it.tenant + (it.remainSuffix || '')) + '</span>'
+        : '<span style="color:#B91C1C;font-weight:600;">' + (it.isPicAc ? '⭐ ' : '') + escHtml(it.tenant + (it.remainSuffix || '')) + '</span>';
       byDate[k].push(tag);
     });
     return order.map(function (k) {
@@ -1647,7 +1708,7 @@
       m.missingFcuItems.forEach(function (it) {
         const k = it.dateShort + ' (' + it.shiftShort + ')';
         if (!byDate[k]) { byDate[k] = []; order.push(k); }
-        byDate[k].push(it.tenant);
+        byDate[k].push(it.tenant + (it.remainSuffix || ''));
       });
       lines.push('');
       lines.push('❄️ *Jadwal PM AC FCU Belum Terinput Saat Piket (' + m.missingFcuItems.length + '):*');
@@ -1941,6 +2002,7 @@
           }).join('') +
         '</div>' +
         '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+          '<button type="button" class="' + (ADMIN_STATE.fcuTargetMode === 'PHASE' ? 'btn-primary' : 'btn-outline') + '" style="padding:6px 11px;font-size:12px;" onclick="window.NipahAdmin.toggleFcuTargetMode()" title="Klik untuk ganti acuan wajib input antara kolom Jumlah Unit dan kolom Jenis FCU (1/2/3 Phase)">' + (ADMIN_STATE.fcuTargetMode === 'PHASE' ? '⚡ Target Input: Jumlah Phase' : '🎯 Target Input: Jumlah Unit') + '</button>' +
           '<button type="button" class="' + (ADMIN_STATE.fcuAcOnly ? 'btn-primary' : 'btn-outline') + '" style="padding:6px 11px;font-size:12px;" onclick="window.NipahAdmin.toggleFcuAcOnly()">' + (ADMIN_STATE.fcuAcOnly ? '⭐ Khusus Divisi AC (Aktif)' : '❄️ Semua Tim Shift') + '</button>' +
           '<button type="button" class="admin-btn-wa" onclick="window.NipahAdmin.sendFcuWaAll()">📱 Kirim WA Belum PM (' + sum.pendingTotal + ')</button>' +
           '<button type="button" class="btn-outline" style="padding:6px 11px;font-size:12px;" onclick="window.NipahAdmin.copyFcuWaAll()">📋 Salin Daftar WA</button>' +
@@ -1954,13 +2016,19 @@
               ? '<tr><td colspan="9" style="text-align:center;padding:24px;color:#64748B;">Tidak ada jadwal FCU pada filter ini.</td></tr>'
               : shownRows.map(function (r) {
                 const cls = r.status === 'OVERDUE' ? 'row-miss' : (r.status === 'TODAY' ? 'row-today' : '');
-                const badge = r.status === 'DONE'
-                  ? '<span class="admin-badge ab-green">✅ SUDAH PM</span>'
-                  : (r.status === 'TODAY'
-                    ? '<span class="admin-badge ab-amber">⏰ HARI INI BELUM</span>'
-                    : (r.status === 'OVERDUE'
-                      ? '<span class="admin-badge ab-red">🔴 TERLEWAT</span>'
-                      : '<span class="admin-badge ab-slate">🗓 MENDATANG</span>'));
+                const lblUp = (r.unitLabel || 'Unit').toUpperCase();
+                let badge = '';
+                if (r.status === 'DONE') {
+                  badge = '<span class="admin-badge ab-green">✅ SUDAH PM' + (r.requiredCount > 1 ? (' (' + r.matchedCount + '/' + r.requiredCount + ')') : '') + '</span>';
+                } else if (r.isPartial) {
+                  badge = '<span class="admin-badge ' + (r.status === 'OVERDUE' ? 'ab-red' : 'ab-amber') + '">⚠️ KURANG ' + r.remainingCount + ' ' + lblUp + ' (' + r.matchedCount + '/' + r.requiredCount + ')</span>';
+                } else if (r.status === 'TODAY') {
+                  badge = '<span class="admin-badge ab-amber">⏰ HARI INI BELUM' + (r.requiredCount > 1 ? (' (0/' + r.requiredCount + ')') : '') + '</span>';
+                } else if (r.status === 'OVERDUE') {
+                  badge = '<span class="admin-badge ab-red">🔴 TERLEWAT' + (r.requiredCount > 1 ? (' (0/' + r.requiredCount + ')') : '') + '</span>';
+                } else {
+                  badge = '<span class="admin-badge ab-slate">🗓 MENDATANG' + (r.requiredCount > 1 ? (' (' + r.matchedCount + '/' + r.requiredCount + ')') : '') + '</span>';
+                }
                 const d = r.dutyInfo;
                 let dutyHtml = '';
                 if (d && d.sameMonth && (d.allStaff.length || (d.exemptStaff && d.exemptStaff.length))) {
@@ -1997,9 +2065,18 @@
                 } else {
                   dutyHtml = '<span class="admin-badge ab-slate">' + escHtml(r.targetShift || '-') + '</span><div style="font-size:10.5px;color:#94A3B8;margin-top:2px;">Beda bulan absen</div>';
                 }
-                const matchTxt = r.matchedCount > 0
-                  ? ('<strong style="color:#15803D;">' + escHtml(r.matchedIds.join(', ')) + '</strong><br><span style="font-size:11px;color:#64748B;">' + escHtml(r.matchedDates.join(', ')) + (r.matchedStaff.length ? ' • ' + escHtml(r.matchedStaff.slice(0, 2).join(', ')) : '') + '</span>')
-                  : '<span style="color:#94A3B8;">Belum ada input PM AC</span>';
+                let matchTxt = '';
+                if (r.matchedCount > 0) {
+                  matchTxt = '<strong style="color:#15803D;">' + escHtml(r.matchedIds.join(', ')) + '</strong><br>' +
+                    '<span style="font-size:11px;color:#64748B;">' + escHtml(r.matchedDates.join(', ')) + (r.matchedStaff.length ? ' • ' + escHtml(r.matchedStaff.slice(0, 2).join(', ')) : '') + '</span>';
+                  if (r.remainingCount > 0) {
+                    matchTxt += '<div style="margin-top:4px;font-size:11px;font-weight:700;color:#B91C1C;">⚠️ Baru ' + r.matchedCount + '/' + r.requiredCount + ' ' + escHtml(r.unitLabel) + ' — masih ada ' + r.remainingCount + ' ' + escHtml(r.unitLabel) + ' belum diinput</div>';
+                  } else if (r.requiredCount > 1) {
+                    matchTxt += '<div style="margin-top:3px;font-size:11px;font-weight:700;color:#15803D;">✓ Lengkap ' + r.matchedCount + '/' + r.requiredCount + ' ' + escHtml(r.unitLabel) + '</div>';
+                  }
+                } else {
+                  matchTxt = '<span style="color:#94A3B8;">Belum ada input PM AC' + (r.requiredCount > 1 ? (' (0/' + r.requiredCount + ' ' + escHtml(r.unitLabel) + ')') : '') + '</span>';
+                }
                 const btn = (r.status === 'TODAY' || r.status === 'OVERDUE')
                   ? '<button type="button" class="admin-btn-wa admin-btn-sm" onclick="window.NipahAdmin.sendFcuWaSingle(' + r.no + ')">📱 WA</button>'
                   : '<span style="color:#94A3B8;font-size:11px;">-</span>';
@@ -2395,6 +2472,14 @@
       showAdminToast(ADMIN_STATE.fcuAcOnly
         ? 'Pengingat PM FCU sekarang hanya ditampilkan untuk Divisi AC.'
         : 'Pengingat PM FCU ditampilkan untuk seluruh tim shift (yang belum dikecualikan).');
+    },
+    toggleFcuTargetMode: function () {
+      ADMIN_STATE.fcuTargetMode = (ADMIN_STATE.fcuTargetMode === 'PHASE') ? 'UNIT' : 'PHASE';
+      try { localStorage.setItem(KEY_FCU_TARGET_MODE, ADMIN_STATE.fcuTargetMode); } catch (e) {}
+      refreshAdminViews();
+      showAdminToast(ADMIN_STATE.fcuTargetMode === 'PHASE'
+        ? 'Target input PM FCU diubah ke JUMLAH PHASE (1/2/3 Phase = 1/2/3x input).'
+        : 'Target input PM FCU diubah ke JUMLAH UNIT (1/2/3 Unit = 1/2/3x input).');
     },
     resetAllFcuExempt: function () {
       ADMIN_STATE.fcuExemptMap = {};
