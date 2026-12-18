@@ -11,7 +11,7 @@
   <script src="./sheets-live-client.js?v=20261217-1"></script>
     <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
-  <script src="./admin-monitor.js?v=20261217-8" defer></script>
+  <script src="./admin-monitor.js?v=20261218-9" defer></script>
 
   <style>
     :root {
@@ -1749,7 +1749,15 @@
           <button type="button" id="btnCompModeEdit" class="comp-mode-btn active" onclick="setComplainModalMode('edit')">✏️ Edit / Update Tiket Ini</button>
           <button type="button" id="btnCompModeContinue" class="comp-mode-btn" onclick="setComplainModalMode('continue')">🔁 Buat Tiket Lanjutan Shift (ID Baru)</button>
         </div>
+        <div id="compWaSuccessBox" style="display:none;background:#ECFDF5;border:1.5px solid #34D399;border-radius:11px;padding:12px 14px;font-size:12.5px;color:#065F46;"></div>
         <div id="compModalInfo" style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;padding:9px 12px;font-size:12px;"></div>
+        <div id="compWaPasteBox" style="display:none;background:#F0FDF4;border:1.5px dashed #22C55E;border-radius:10px;padding:10px 12px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:5px;">
+            <label for="editCompWaRaw" style="font-size:11.5px;font-weight:800;color:#15803D;">📩 Tempel Pesan Complain dari Grup WhatsApp (Opsional — Auto-Isi)</label>
+            <button type="button" class="btn-outline" style="padding:3px 9px;font-size:11px;border-color:#22C55E;color:#15803D;background:#fff;" onclick="parseWaComplainText()">✨ Baca &amp; Isi Otomatis</button>
+          </div>
+          <textarea id="editCompWaRaw" class="input-ctrl" style="min-height:48px;font-size:12px;background:#fff;" placeholder="Tempel teks dari WA di sini, misal: 'Info pak, AC tenant Gramedia Lt 1 bocor menetes air'..." onpaste="setTimeout(parseWaComplainText, 40)"></textarea>
+        </div>
         <input type="hidden" id="editCompId" />
         <input type="hidden" id="editCompMode" value="edit" />
         <input type="hidden" id="editCompSourceId" value="" />
@@ -1770,8 +1778,14 @@
         </div>
 
         <div class="field-group">
-          <label class="field-label" for="editCompStaff">Nama Staff <span style="font-weight:500;color:#64748B;">(klik nama untuk pilih multi-staf seperti AppSheet, atau ketik pisah koma)</span></label>
-          <input type="text" id="editCompStaff" class="input-ctrl" placeholder="Contoh: SULFIKAR , M ALIF SAPUTRA" oninput="syncCompStaffFromInput()" style="margin-bottom:5px;" />
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px;">
+            <label class="field-label" for="editCompStaff" style="margin-bottom:0;">Nama Staff <span style="font-weight:500;color:#64748B;">(boleh dikosongkan saat input dari WA agar diisi staf yg menyelesaikan di AppSheet)</span></label>
+            <div style="display:flex;gap:5px;">
+              <button type="button" class="btn-outline" style="padding:2px 8px;font-size:11px;" onclick="pickDutyStaffForCompModal()">👷 Pilih Staf Piket Shift Ini</button>
+              <button type="button" class="btn-outline" style="padding:2px 8px;font-size:11px;color:#64748B;" onclick="document.getElementById('editCompStaff').value='';syncCompStaffFromInput();">✕ Kosongkan</button>
+            </div>
+          </div>
+          <input type="text" id="editCompStaff" class="input-ctrl" placeholder="Kosongkan (= Menunggu Staf di AppSheet) atau klik nama staf di bawah" oninput="syncCompStaffFromInput()" style="margin-bottom:5px;" />
           <div id="editCompStaffChips" class="staff-chip-grid"></div>
         </div>
 
@@ -3506,7 +3520,7 @@
 
         const isAdminActive = !!(window.NipahAdmin && typeof window.NipahAdmin.isUnlocked === 'function' && window.NipahAdmin.isUnlocked());
         if (isAdminActive) {
-          subBar.innerHTML += '<button class="btn-primary" style="margin-left:auto;padding:6px 12px;font-size:12px;" onclick="openComplainModal(\'\', \'create\')">➕ Input Complain Baru</button>';
+          subBar.innerHTML += '<button class="btn-primary" style="margin-left:auto;padding:6px 12px;font-size:12px;background:#16A34A;border-color:#16A34A;" onclick="openComplainModal(\'\', \'create\')">📩 Input Complain dari WA</button>';
         }
 
         head.innerHTML = '<tr>' +
@@ -3534,12 +3548,15 @@
           const woCell = c.isHandover
             ? '<span class="badge badge-blue" style="font-family:JetBrains Mono,monospace;">' + esc(c.woSebelumnya) + '</span>'
             : '<span style="color:#94A3B8;">-</span>';
+          const staffCell = c.staffDisplay
+            ? '<strong>' + esc(c.staffDisplay) + '</strong>'
+            : '<span class="badge badge-amber">⏳ Menunggu Staf</span>';
           return '<tr>' +
             '<td style="white-space:nowrap;"><strong style="font-family:JetBrains Mono,monospace;">' + esc(c.id) + '</strong></td>' +
             '<td style="white-space:nowrap;">' + woCell + '</td>' +
             '<td style="white-space:nowrap;">' + esc(c.dateDisplay || '-') + '</td>' +
             '<td style="white-space:nowrap;">' + esc(c.shift || '-') + '</td>' +
-            '<td style="min-width:140px;"><strong>' + esc(c.staffDisplay || '-') + '</strong></td>' +
+            '<td style="min-width:140px;">' + staffCell + '</td>' +
             '<td style="white-space:nowrap;"><span class="badge badge-blue">' + esc(c.fungsi) + '</span></td>' +
             '<td style="min-width:120px;">' + esc(c.lokasi || '-') + '</td>' +
             '<td style="white-space:nowrap;">' + esc(c.lantai || '-') + '</td>' +
@@ -3555,6 +3572,7 @@
             '<td style="white-space:nowrap;">' +
               '<button class="btn-primary" style="padding:5px 9px;font-size:11.5px;" onclick="openComplainModal(\'' + safeId + '\', \'edit\')">✏️ Edit</button>' +
               (!c.isDone ? ' <button class="btn-outline" style="padding:5px 8px;font-size:11.5px;" title="Buat tiket Lanjutan Shift dengan ID baru" onclick="openComplainModal(\'' + safeId + '\', \'continue\')">🔁 Lanjut</button>' : '') +
+              (!c.isDone ? ' <button class="btn-outline" style="padding:5px 8px;font-size:11.5px;color:#15803D;border-color:#86EFAC;" title="Kirim tugas & ID WO ini ke Grup WhatsApp agar diselesaikan staf" onclick="sendComplainTaskWaById(\'' + safeId + '\')">📲 WA</button>' : '') +
             '</td>' +
           '</tr>';
         }).join('');
@@ -3863,6 +3881,11 @@
       if (btnE) btnE.classList.toggle('active', !isContinue);
       if (btnC) btnC.classList.toggle('active', isContinue);
 
+      const waBox = document.getElementById('compWaPasteBox');
+      const sucBox = document.getElementById('compWaSuccessBox');
+      if (sucBox) { sucBox.style.display = 'none'; sucBox.innerHTML = ''; }
+      if (waBox) waBox.style.display = (!target && !isContinue) ? 'block' : 'none';
+
       if (isContinue && target) {
         document.getElementById('compModalTitle').textContent = 'Buat Tiket Lanjutan Shift — dari ' + target.id;
         document.getElementById('editCompId').value = '';
@@ -3870,7 +3893,7 @@
         document.getElementById('editCompDate').value = getTodayWitaIso();
         document.getElementById('editCompJamMulai').value = getNowWitaTime();
         document.getElementById('editCompStaff').value = '';
-        setSelectValueOrAdd('editCompShift', target.serahTerimaShift || 'SHIFT 1');
+        setSelectValueOrAdd('editCompShift', target.serahTerimaShift || getCurrentShiftWita());
         setSelectValueOrAdd('editCompFungsi', target.fungsi || 'CIVIL');
         document.getElementById('editCompJenis').value = String(target.jenisComplain || '').toUpperCase().includes('EKS') ? 'EKSTERNAL' : 'INTERNAL';
         document.getElementById('editCompLokasi').value = target.lokasi || '';
@@ -3916,15 +3939,16 @@
           '<div style="margin-top:3px;color:#475569;">Edit langsung semua kolom AppSheet tiket ini (termasuk tambah/ubah <strong>Nama Staff</strong>), atau klik tab <strong>Buat Tiket Lanjutan Shift</strong> di atas bila dikerjakan oleh shift baru.</div>';
         document.getElementById('btnSaveComplain').textContent = '💾 Simpan Perubahan ke Spreadsheet';
       } else {
-        document.getElementById('compModalTitle').textContent = '➕ Input Complain Baru (Format AppSheet)';
+        const curShift = getCurrentShiftWita();
+        document.getElementById('compModalTitle').textContent = '📩 Input Complain dari WhatsApp (Admin → Staf Selesaikan di AppSheet)';
         document.getElementById('editCompId').value = '';
         document.getElementById('editCompIdDisplay').value = 'AUTO 3-DIGIT (ID Baru)';
         document.getElementById('editCompDate').value = getTodayWitaIso();
         document.getElementById('editCompJamMulai').value = getNowWitaTime();
         document.getElementById('editCompStaff').value = '';
-        document.getElementById('editCompShift').value = 'SHIFT 1';
+        document.getElementById('editCompShift').value = curShift;
         document.getElementById('editCompFungsi').value = 'AC';
-        document.getElementById('editCompJenis').value = 'INTERNAL';
+        document.getElementById('editCompJenis').value = 'EKSTERNAL';
         document.getElementById('editCompLokasi').value = '';
         document.getElementById('editCompLantai').value = '';
         document.getElementById('editCompTemuan').value = '';
@@ -3933,16 +3957,161 @@
         document.getElementById('editCompStatus').value = 'BELUM DONE';
         document.getElementById('editCompJamSelesai').value = '';
         document.getElementById('editCompTindakan').value = '';
-        document.getElementById('editCompAlasan').value = '';
-        document.getElementById('editCompSerahShift').value = '';
-        document.getElementById('editCompCatatanSerah').value = '';
+        document.getElementById('editCompAlasan').value = 'Input dari Grup WhatsApp (menunggu pengerjaan staf)';
+        document.getElementById('editCompSerahShift').value = curShift;
+        document.getElementById('editCompCatatanSerah').value = 'Mohon segera ditindaklanjuti & di-DONE-kan di AppSheet';
+        const rawWa = document.getElementById('editCompWaRaw');
+        if (rawWa) rawWa.value = '';
         document.getElementById('compModalInfo').innerHTML =
-          '<div style="color:#0F766E;font-weight:700;">➕ Input Complain Baru langsung ke INSPEKSI &amp; COMPLAIN_TEMUAN</div>' +
-          '<div style="margin-top:3px;color:#475569;">ID Complain 3-digit akan dibuat otomatis sesuai Jenis Aktivitas. Multi-staf otomatis tersinkron ke baris masing-masing di COMPLAIN_TEMUAN.</div>';
-        document.getElementById('btnSaveComplain').textContent = '💾 Simpan Complain Baru';
+          '<div style="color:#15803D;font-weight:700;">📩 Alur Admin Input WA → Staf Selesaikan di AppSheet</div>' +
+          '<div style="margin-top:3px;color:#475569;">1) Tempel teks WA atau isi langsung di bawah (<strong>Nama Staff boleh dikosongkan</strong>). 2) Klik Simpan → otomatis muncul di <strong>INSPEKSI, COMPLAIN_TEMUAN &amp; AppSheet</strong>. 3) Klik <strong>📲 Kirim Tugas ke WA</strong> agar staf langsung men-DONE-kan di AppSheet!</div>';
+        document.getElementById('btnSaveComplain').textContent = '💾 Simpan Complain WA ke AppSheet';
       }
       renderCompStaffChips();
       onCompStatusChange();
+    }
+
+    function getCurrentShiftWita() {
+      const h = new Date(Date.now() + 8 * 3600000).getUTCHours();
+      if (h >= 8 && h < 16) return 'SHIFT 1';
+      if (h >= 16 && h < 22) return 'SHIFT 2';
+      return 'SHIFT 3';
+    }
+
+    function pickDutyStaffForCompModal() {
+      const dateIso = document.getElementById('editCompDate').value || getTodayWitaIso();
+      const shift = document.getElementById('editCompShift').value || getCurrentShiftWita();
+      if (window.NipahAdmin && typeof window.NipahAdmin.getDutyStaffNamesForShift === 'function') {
+        const names = window.NipahAdmin.getDutyStaffNamesForShift(dateIso, shift);
+        if (names && names.length) {
+          document.getElementById('editCompStaff').value = names.join(' , ');
+          syncCompStaffFromInput();
+          showToast('Terisi ' + names.length + ' staf piket ' + shift + ' sesuai jadwal absen.', 'success');
+          return;
+        }
+      }
+      showToast('Jadwal absen bulan ini belum diunggah di Mode Admin — silakan klik nama staf secara manual di bawah.', 'error');
+    }
+
+    function parseWaComplainText() {
+      const el = document.getElementById('editCompWaRaw');
+      const raw = String(el ? el.value : '').trim();
+      if (!raw) return;
+      const low = raw.toLowerCase();
+
+      // 1. Deteksi Jenis Aktivitas (Fungsi)
+      let fn = '';
+      if (/\b(ac|fcu|ahu|chiller|freon|thermostat|tidak dingin|kurang dingin|panas|bocor ac|ac bocor|netes ac)\b/i.test(low)) fn = 'AC';
+      else if (/\b(lift|elevator)\b/i.test(low)) fn = 'LIFT';
+      else if (/\b(eskalator|escalator|travelator)\b/i.test(low)) fn = 'ESCALATOR';
+      else if (/\b(genset|solar|bbm genset)\b/i.test(low)) fn = 'GENSET';
+      else if (/\b(hydrant|sprinkler|apar)\b/i.test(low)) fn = 'HYDRANT';
+      else if (/\b(gas central|tabung gas|pipa gas|bau gas)\b/i.test(low)) fn = 'GAS';
+      else if (/\b(gwt|tangki air|pompa air|pompa transfer|booster)\b/i.test(low)) fn = 'GWT';
+      else if (/\b(toilet|wc|kloset|closet|urinoir|wastafel|kran|keran|pipa|mampet|tersumbat|drain|sumpit|stp|air mati|air bocor|saluran air|floor drain|bocor pipa)\b/i.test(low)) fn = 'PLUMBING & STP';
+      else if (/\b(lampu|listrik|mcb|panel|stop kontak|saklar|kabel|putus|mati lampu|jeglek|trip|kwh|putr|tegangan)\b/i.test(low)) fn = 'ELECTRICAL';
+      else if (/\b(keramik|lantai|plafon|gypsum|pintu|kunci|engsel|handle|kaca|cat|dinding|tembok|talang|atap|bocor atap|rembes|kebocoran|retak|terkelupas)\b/i.test(low)) fn = 'CIVIL';
+      if (fn) setSelectValueOrAdd('editCompFungsi', fn);
+
+      // 2. Deteksi Lantai / Gedung
+      const floorMatch = raw.match(/\b((?:lantai|lt\.?)\s*\d+[a-z]?|(?:ug|lg|gf|bs|basement|rooftop|top\s*floor|mezzanine)(?:\s*[a-d])?)\b/i);
+      if (floorMatch) {
+        document.getElementById('editCompLantai').value = floorMatch[1].replace(/\s+/g, ' ').trim().toUpperCase();
+      }
+
+      // 3. Deteksi Lokasi / Tenant dari riwayat tenant live & pola kalimat
+      const knownLocations = new Set();
+      ((STATE.raw && STATE.raw.complains) || []).forEach(function (c) {
+        if (c.lokasi && c.lokasi.length >= 3) knownLocations.add(c.lokasi.trim());
+      });
+      ((STATE.raw && STATE.raw.inspections) || []).forEach(function (r) {
+        if (r.unit && r.unit.length >= 3) knownLocations.add(r.unit.trim());
+      });
+      let matchedLoc = '';
+      const sortedLocs = Array.from(knownLocations).sort(function (a, b) { return b.length - a.length; });
+      for (let i = 0; i < sortedLocs.length; i++) {
+        const cand = sortedLocs[i];
+        const escRe = cand.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        if (new RegExp('(?:^|[^a-z0-9])' + escRe + '(?:$|[^a-z0-9])', 'i').test(raw)) {
+          matchedLoc = cand;
+          break;
+        }
+      }
+      if (!matchedLoc) {
+        const locPhrase = raw.match(/(?:tenant|lokasi|area|di)\s+([a-z0-9&\/'\-\s]{2,32}?)(?=\s+(?:lantai|lt\.?|ug|lg|gf|bs|basement|bocor|mati|rusak|tidak|kurang|mampet|panas|berisik|patah|lepas|terkelupas|rembes|kotor|bau|trip|padam|bermasalah)|[.,\n]|$)/i);
+        if (locPhrase && locPhrase[1]) matchedLoc = locPhrase[1].trim();
+      }
+      if (matchedLoc) {
+        document.getElementById('editCompLokasi').value = matchedLoc;
+      }
+
+      // 4. Deteksi Jenis Complain (EKSTERNAL jika tenant/customer/mall, INTERNAL jika area teknis)
+      if (/\b(power\s*house|ruang\s*panel|chiller|genset|sumpit|stp|gwt|back\s*office|engineering)\b/i.test(low)) {
+        document.getElementById('editCompJenis').value = 'INTERNAL';
+      } else if (/\b(tenant|customer|pengunjung|toko|store|kasir|resto|cafe)\b/i.test(low) || matchedLoc) {
+        document.getElementById('editCompJenis').value = 'EKSTERNAL';
+      }
+
+      // 5. Temuan / Complain
+      const cleanTemuan = raw.replace(/^\[[^\]]+\]\s*[^:]+:\s*/gm, '').replace(/\s+/g, ' ').trim();
+      document.getElementById('editCompTemuan').value = cleanTemuan;
+      showToast('Pesan WA berhasil dibaca otomatis — silakan cek & sesuaikan bila perlu.', 'success');
+    }
+
+    window._lastCreatedComplainTicket = null;
+
+    function buildComplainTaskWaText(t) {
+      if (!t) return '';
+      const staffStr = t.staff ? t.staff : 'Tim Piket ' + (t.shift || 'Aktif') + ' (silakan klaim & isi nama di AppSheet)';
+      const lines = [
+        '🔧 *TUGAS COMPLAIN BARU — ' + t.id + '*',
+        '📅 Tanggal: *' + (t.tanggal || '-') + '* | 🕒 ' + (t.jamMulai || '-'),
+        '🏷 Fungsi: *' + (t.fungsi || '-') + '* (' + (t.jenisComplain || 'INTERNAL') + ')',
+        '📍 Lokasi: *' + (t.lokasi || '-') + '*' + (t.lantai ? ' (' + t.lantai + ')' : ''),
+        '📝 Temuan: ' + (t.temuan || '-'),
+        '👷 Ditugaskan: *' + staffStr + '*',
+        '',
+        '✅ *Cara Menyelesaikan di AppSheet:*',
+        '1. Buka AppSheet → tekan *Sync* → cari ID *' + t.id + '* → isi *Nama_Staff*, ubah Status ke *DONE*, isi *Tindakan Penyelesaian* & *Jam Selesai* → *Save*.',
+        '2. Atau input Complain *LANJUTAN SHIFT* dengan *ID WO Sebelumnya = ' + t.id + '* & Status *DONE* (tiket lama otomatis ikut DONE).',
+        '',
+        'Mohon segera ditindaklanjuti ya. Terima kasih 🙏'
+      ];
+      return lines.join('\n');
+    }
+
+    function sendComplainTaskWaById(compId) {
+      const c = (STATE.raw && STATE.raw.complains || []).find(function (x) { return x.id === compId; });
+      if (!c) return;
+      const txt = buildComplainTaskWaText({
+        id: c.id,
+        tanggal: c.dateDisplay || '-',
+        jamMulai: c.jamMulai || '-',
+        fungsi: c.fungsi || '-',
+        jenisComplain: c.jenisComplain || 'INTERNAL',
+        lokasi: c.lokasi || '-',
+        lantai: c.lantai || '',
+        temuan: c.temuan || '-',
+        shift: c.shift || '',
+        staff: c.staffDisplay || ''
+      });
+      window.open('https://wa.me/?text=' + encodeURIComponent(txt), '_blank');
+    }
+
+    function sendLastCreatedComplainWa() {
+      if (!window._lastCreatedComplainTicket) return;
+      const txt = buildComplainTaskWaText(window._lastCreatedComplainTicket);
+      window.open('https://wa.me/?text=' + encodeURIComponent(txt), '_blank');
+    }
+
+    function copyLastCreatedComplainWa() {
+      if (!window._lastCreatedComplainTicket) return;
+      const txt = buildComplainTaskWaText(window._lastCreatedComplainTicket);
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).then(function () {
+          showToast('Pesan tugas WA (ID ' + window._lastCreatedComplainTicket.id + ') berhasil disalin!', 'success');
+        }).catch(function () { showToast('Gagal menyalin otomatis.', 'error'); });
+      }
     }
 
     function openComplainModal(complainId, startMode) {
@@ -3969,13 +4138,14 @@
       const id = document.getElementById('editCompId').value.trim();
       const staff = document.getElementById('editCompStaff').value.trim();
       const temuan = document.getElementById('editCompTemuan').value.trim();
+      const stVal = document.getElementById('editCompStatus').value;
 
-      if (!staff) {
-        showToast('Nama Staff wajib dipilih / diisi!', 'error');
-        return;
-      }
       if (mode === 'create' && !temuan) {
         showToast('Temuan / Complain wajib diisi!', 'error');
+        return;
+      }
+      if ((stVal === 'DONE' || stVal === 'SELESAI') && !staff) {
+        showToast('Nama Staff wajib dipilih jika Status langsung DONE!', 'error');
         return;
       }
 
@@ -3995,7 +4165,7 @@
         temuan: temuan,
         lanjutanShift: document.getElementById('editCompLanjutan').value,
         idWoSebelumnya: document.getElementById('editCompIdWoPrev').value.trim().toUpperCase(),
-        status: document.getElementById('editCompStatus').value,
+        status: stVal,
         jamSelesai: document.getElementById('editCompJamSelesai').value.trim(),
         tindakan: document.getElementById('editCompTindakan').value.trim(),
         alasanBelumDone: document.getElementById('editCompAlasan').value.trim(),
@@ -4046,9 +4216,42 @@
               }
               return;
             }
-            closeModal('complainModal');
             showToast(body.message || 'Data complain berhasil disimpan langsung ke Google Sheets.', 'success');
             fetchLiveData(true);
+
+            if (mode === 'create' && body.id) {
+              const dtParts = (payload.dateIso || '').split('-');
+              const dmyDisp = dtParts.length === 3 ? (dtParts[2] + '/' + dtParts[1] + '/' + dtParts[0]) : getTodayWitaIso();
+              window._lastCreatedComplainTicket = body.ticket || {
+                id: body.id,
+                tanggal: dmyDisp,
+                shift: payload.shift,
+                staff: payload.staff,
+                fungsi: payload.fungsi,
+                lokasi: payload.lokasi,
+                lantai: payload.lantai,
+                jamMulai: payload.jamMulai,
+                temuan: payload.temuan,
+                jenisComplain: payload.jenisComplain,
+                status: payload.status
+              };
+              const sucBox = document.getElementById('compWaSuccessBox');
+              if (sucBox) {
+                sucBox.style.display = 'block';
+                sucBox.innerHTML =
+                  '<div style="font-weight:800;font-size:13.5px;margin-bottom:4px;">✅ Tiket Complain <span style="font-family:JetBrains Mono,monospace;background:#D1FAE5;padding:2px 7px;border-radius:6px;">' + esc(body.id) + '</span> Berhasil Masuk ke Spreadsheet &amp; AppSheet!</div>' +
+                  '<div style="margin-bottom:9px;color:#047857;">Kirim pesan tugas di bawah ke grup WhatsApp agar staf langsung melihat <strong>ID ' + esc(body.id) + '</strong> dan men-DONE-kan di AppSheet setelah selesai dikerjakan.</div>' +
+                  '<div style="display:flex;gap:7px;flex-wrap:wrap;">' +
+                    '<button type="button" class="btn-primary" style="background:#16A34A;border-color:#16A34A;padding:6px 12px;font-size:12px;" onclick="sendLastCreatedComplainWa()">📲 Kirim Tugas ke Grup WA</button>' +
+                    '<button type="button" class="btn-outline" style="padding:6px 11px;font-size:12px;background:#fff;" onclick="copyLastCreatedComplainWa()">📋 Salin Pesan WA</button>' +
+                    '<button type="button" class="btn-outline" style="padding:6px 11px;font-size:12px;background:#fff;" onclick="setComplainModalMode(\'create\')">➕ Input Complain WA Lagi</button>' +
+                  '</div>';
+                const mBody = document.querySelector('#complainModal .modal-body');
+                if (mBody) mBody.scrollTop = 0;
+              }
+              return;
+            }
+            closeModal('complainModal');
           })
           .catch(function (err) {
             btn.disabled = false;

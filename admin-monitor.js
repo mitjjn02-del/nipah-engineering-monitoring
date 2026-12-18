@@ -1507,6 +1507,7 @@
           '<span style="font-size:13px;color:#334155;">Belum ada file <strong>Absen</strong> / <strong>Jadwal PM AC FCU</strong> bulan ini yang diunggah.</span>' +
         '</div>' +
         '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+          '<button type="button" class="btn-primary" style="padding:6px 12px;font-size:12px;background:#16A34A;border-color:#16A34A;" onclick="openComplainModal(\'\', \'create\')">📩 Input Complain WA</button>' +
           '<button type="button" class="btn-primary" style="padding:6px 12px;font-size:12px;" onclick="switchView(\'ADMIN_CONTROL\')">Upload Absen &amp; Jadwal FCU</button>' +
           '<button type="button" class="btn-outline" style="padding:6px 10px;font-size:12px;" onclick="window.NipahAdmin.copyPublicLink()">🔗 Salin Link Publik</button>' +
         '</div>';
@@ -1535,6 +1536,7 @@
         '<div style="display:flex;gap:8px;flex-wrap:wrap;">' + chips.join('') + '</div>' +
       '</div>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+        '<button type="button" class="btn-primary" style="padding:6px 12px;font-size:12px;background:#16A34A;border-color:#16A34A;" onclick="openComplainModal(\'\', \'create\')">📩 Input Complain WA</button>' +
         '<button type="button" class="btn-primary" style="padding:6px 12px;font-size:12px;" onclick="switchView(\'ADMIN_CONTROL\')">Buka Kontrol Admin</button>' +
         '<button type="button" class="btn-outline" style="padding:6px 10px;font-size:12px;" onclick="window.NipahAdmin.copyPublicLink()">🔗 Salin Link Publik</button>' +
         '<button type="button" class="btn-outline" style="padding:6px 10px;font-size:12px;color:#DC2626;" onclick="window.NipahAdmin.logoutAdmin()">🔒 Keluar Admin</button>' +
@@ -2119,7 +2121,7 @@
             '<div style="font-size:12px;color:#64748B;">Semua kolom disamakan dengan AppSheet (<strong>ID WO Sebelumnya, Nama Staff, Shift, Jenis Complain, Serah Terima</strong>). Klik <strong>✅ DONE</strong> untuk selesai cepat, <strong>🔁 Lanjut</strong> untuk buat tiket lanjutan shift baru, atau <strong>✏️ Edit</strong> untuk ubah semua kolom termasuk Nama Staff.</div>' +
           '</div>' +
           '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">' +
-            '<button type="button" class="btn-primary admin-btn-sm" onclick="openComplainModal(\'\', \'create\')">➕ Input Complain Baru</button>' +
+            '<button type="button" class="btn-primary admin-btn-sm" style="background:#16A34A;border-color:#16A34A;" onclick="openComplainModal(\'\', \'create\')">📩 Input Complain dari WA</button>' +
             '<button type="button" class="' + (filterMode === 'OPEN' ? 'btn-primary' : 'btn-outline') + ' admin-btn-sm" onclick="window.NipahAdmin.setComplainFilter(\'OPEN\')">Belum Done (' + openList.length + ')</button>' +
             '<button type="button" class="' + (filterMode === 'ALL' ? 'btn-primary' : 'btn-outline') + ' admin-btn-sm" onclick="window.NipahAdmin.setComplainFilter(\'ALL\')">Semua (' + allList.length + ')</button>' +
           '</div>' +
@@ -2161,7 +2163,7 @@
                 '<td style="white-space:nowrap;">' + woBadge + '</td>' +
                 '<td style="white-space:nowrap;"><strong>' + escHtml(c.dateDisplay || '-') + '</strong></td>' +
                 '<td style="white-space:nowrap;">' + escHtml(c.shift || '-') + '</td>' +
-                '<td style="min-width:135px;"><strong>' + escHtml(c.staffDisplay || '-') + '</strong></td>' +
+                '<td style="min-width:135px;">' + (c.staffDisplay ? '<strong>' + escHtml(c.staffDisplay) + '</strong>' : '<span class="admin-badge ab-amber">⏳ Menunggu Staf</span>') + '</td>' +
                 '<td style="white-space:nowrap;"><span class="admin-badge ab-blue">' + escHtml(c.fungsi || '-') + '</span></td>' +
                 '<td style="min-width:115px;">' + escHtml(c.lokasi || '-') + '</td>' +
                 '<td style="white-space:nowrap;">' + escHtml(c.lantai || '-') + '</td>' +
@@ -2176,6 +2178,7 @@
                 '<td style="min-width:165px;">' + tindCell + '</td>' +
                 '<td style="white-space:nowrap;">' +
                   (isOpen ? '<button type="button" class="admin-btn-wa admin-btn-sm" onclick="window.NipahAdmin.quickDoneComplain(\'' + safeId + '\',\'' + inpId + '\')">✅ DONE</button> ' : '') +
+                  (isOpen ? '<button type="button" class="btn-outline admin-btn-sm" title="Kirim tugas & ID WO ini ke Grup WhatsApp agar diselesaikan staf" onclick="sendComplainTaskWaById(\'' + safeId + '\')">📲 WA</button> ' : '') +
                   (isOpen ? '<button type="button" class="btn-outline admin-btn-sm" title="Buat tiket Lanjutan Shift (ID Baru)" onclick="openComplainModal(\'' + safeId + '\', \'continue\')">🔁 Lanjut</button> ' : '') +
                   '<button type="button" class="btn-outline admin-btn-sm" title="Edit semua kolom AppSheet" onclick="openComplainModal(\'' + safeId + '\', \'edit\')">✏️ Edit</button>' +
                 '</td>' +
@@ -2329,6 +2332,22 @@
 
   global.NipahAdmin = {
     isUnlocked: function () { return !!ADMIN_STATE.unlocked; },
+    getDutyStaffNamesForShift: function (dateIso, shiftName) {
+      const absen = ADMIN_STATE.absenData;
+      if (!absen || !absen.rows || !dateIso || !shiftName) return [];
+      const y = Number(String(dateIso).slice(0, 4));
+      const m = Number(String(dateIso).slice(5, 7));
+      const d = Number(String(dateIso).slice(8, 10));
+      if (y !== Number(absen.year) || m !== Number(absen.month)) return [];
+      const targetSh = String(shiftName).trim().toUpperCase();
+      const out = [];
+      absen.rows.forEach(function (st) {
+        const jb = String(st.jobdesc || '').toUpperCase();
+        if (ADMIN_STATE.excludeNonTech && (jb === 'SPV' || jb === 'PKL')) return;
+        if ((st.shifts && st.shifts[String(d)]) === targetSh) out.push(st.name);
+      });
+      return out;
+    },
     openAuthModal: openAuthModal,
     closeAuthModal: closeAuthModal,
     submitPin: submitPin,
