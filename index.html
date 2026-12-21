@@ -8,10 +8,10 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
-  <script src="./sheets-live-client.js?v=20261221-2"></script>
+  <script src="./sheets-live-client.js?v=20261221-3"></script>
     <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
-  <script src="./admin-monitor.js?v=20261221-11" defer></script>
+  <script src="./admin-monitor.js?v=20261221-12" defer></script>
 
   <style>
     :root {
@@ -867,6 +867,32 @@
     .grid-2-staff.single-col {
       grid-template-columns: 1fr;
     }
+    .staff-recap-tbl th {
+      background: #1B3649 !important;
+      color: #FFFFFF !important;
+      font-weight: 700;
+      font-size: 11.5px;
+      text-transform: none;
+      letter-spacing: 0;
+      padding: 8px 10px;
+      position: sticky;
+      top: 0;
+      z-index: 2;
+    }
+    .staff-recap-tbl td {
+      padding: 7px 10px;
+      font-size: 12px;
+      border-bottom: 1px solid #F1F5F9;
+    }
+    .staff-recap-tbl tbody tr {
+      cursor: pointer;
+      transition: background 0.12s;
+    }
+    .staff-recap-tbl tbody tr:nth-child(even) { background: #F8FAFC; }
+    .staff-recap-tbl tbody tr:hover { background: #EFF6FF; }
+    .staff-recap-tbl tbody tr.active-staff-row { background: #DBEAFE; font-weight: 700; }
+    body { -webkit-user-select: none; user-select: none; }
+    input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; user-select: text; }
     .staff-chart-scroll {
       overflow-x: auto;
       padding-bottom: 4px;
@@ -1322,10 +1348,10 @@
           <input type="checkbox" id="autoSyncToggle" checked onchange="toggleAutoSync()" />
           <span id="autoSyncLabel">Auto-Sync Live (15 dtk)</span>
         </label>
-        <button class="btn-mini-dark" onclick="runManualNormalize()" id="btnNormalizeSheet">
+        <button class="btn-mini-dark" onclick="runManualNormalize()" id="btnNormalizeSheet" style="display:none;">
           Normalisasi Jam &amp; Tanggal Sheet
         </button>
-        <button class="btn-mini-dark" onclick="openConnectionModal()" id="btnOpenConnSidebar" style="border-color:rgba(16,185,129,0.35);color:#A7F3D0;">
+        <button class="btn-mini-dark" onclick="openConnectionModal()" id="btnOpenConnSidebar" style="display:none;border-color:rgba(16,185,129,0.35);color:#A7F3D0;">
           Status Koneksi &amp; Diagnostik
         </button>
       </div>
@@ -1617,21 +1643,37 @@
             </div>
           </section>
 
-          <!-- Baris Visualisasi 2 Kolom (2): Kinerja Staf (muncul saat nama staf diklik) + Rekap Aktivitas & Complain per Fungsi -->
-          <section id="staffRecapRow" class="grid-2-staff single-col">
-            <div id="staffChartCard" class="card" style="min-width:0;display:none;">
+          <!-- Baris Visualisasi 2 Kolom (2): Tabel Kinerja Staf (klik nama -> grafik khusus staf) + Rekap Aktivitas & Complain per Fungsi -->
+          <section id="staffRecapRow" class="grid-2-staff">
+            <div id="staffChartCard" class="card" style="min-width:0;">
               <div class="card-header">
                 <div>
-                  <div class="card-title">Grafik Kinerja &amp; Prospek Kerja Staf</div>
-                  <div class="card-subtitle">Grafik khusus staf terpilih (Daily Check, PM, Complain, Selesai &amp; Belum Done)</div>
+                  <div class="card-title" id="staffCardTitle">Rekap Kinerja Staf</div>
+                  <div class="card-subtitle" id="staffCardSubtitle">Klik nama staf pada tabel di bawah untuk menampilkan grafik kinerja khusus staf tersebut</div>
                 </div>
                 <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                   <button id="btnStaffChartDetail" type="button" class="btn-outline" style="display:none;padding:4px 10px;font-size:11px;" onclick="openFocusedStaffModal()">Lihat Detail</button>
-                  <button id="btnResetStaffChart" type="button" class="btn-outline" style="display:none;padding:4px 10px;font-size:11px;" onclick="resetStaffChartFocus()">✕ Tutup Grafik</button>
+                  <button id="btnResetStaffChart" type="button" class="btn-outline" style="display:none;padding:4px 10px;font-size:11px;" onclick="resetStaffChartFocus()">✕ Kembali ke Tabel</button>
                   <span id="staffChartCountBadge" class="badge badge-blue">0 Staf</span>
                 </div>
               </div>
-              <div class="staff-chart-scroll">
+              <div id="staffTableWrap" class="table-wrap" style="max-height:360px;overflow-y:auto;">
+                <table class="staff-recap-tbl">
+                  <thead>
+                    <tr>
+                      <th>Nama staf</th>
+                      <th class="num-cell">Daily Check</th>
+                      <th class="num-cell">Plan PM</th>
+                      <th class="num-cell">Complain Baru</th>
+                      <th class="num-cell">Selesai (DONE)</th>
+                      <th class="num-cell">Belum Done</th>
+                      <th class="num-cell">Lanjutan Shift</th>
+                    </tr>
+                  </thead>
+                  <tbody id="staffRecapTableBody"></tbody>
+                </table>
+              </div>
+              <div id="staffChartWrap" class="staff-chart-scroll" style="display:none;">
                 <div id="staffChartInner" class="staff-chart-inner">
                   <canvas id="chartStaffPerformance"></canvas>
                 </div>
@@ -2291,6 +2333,13 @@
     }
 
     function openConnectionModal() {
+      const isAdm = Boolean(window.NipahAdmin && typeof window.NipahAdmin.isUnlocked === 'function' && window.NipahAdmin.isUnlocked());
+      if (!isAdm) {
+        if (window.NipahAdmin && typeof window.NipahAdmin.openAuthModal === 'function') {
+          window.NipahAdmin.openAuthModal();
+        }
+        return;
+      }
       const meta = (STATE.raw && STATE.raw.meta) || {};
       const anomalies = meta.anomalies || { dateFixes: [], timeFixes: [] };
       const dateFixes = anomalies.dateFixes || [];
@@ -2301,15 +2350,15 @@
         ? 'Google Apps Script Web App (Native Read + Write)'
         : (STATE.runtimeMode === 'server'
           ? 'Fast Live Server (Parallel Read + SSE Stream)'
-          : 'GitHub Pages / Static Direct Live (Parallel Browser Sync 8 Tab Inti)');
+          : 'Direct Live Cloud Sync (Protected)');
       const wbBadge = (STATE.runtimeMode === 'gas' || meta.writeBackReady)
-        ? '<span class="badge badge-green">TERHUBUNG (Langsung Update Spreadsheet)</span>'
+        ? '<span class="badge badge-green">TERHUBUNG (Langsung Update Database)</span>'
         : '<span class="badge badge-amber">BELUM DIATUR (Read Live Aktif)</span>';
 
       box.innerHTML =
         '<div><strong>Mode Dashboard:</strong> ' + esc(modeText) + '</div>' +
         '<div><strong>Status Write-Back:</strong> ' + wbBadge + '</div>' +
-        '<div><strong>Spreadsheet ID:</strong> <code>' + esc(meta.spreadsheetId || '1vXKVv3U5PhGMDSSQ1BKaEpH_0xX2wv2Xm1XqLIryGDU') + '</code></div>' +
+        '<div><strong>Sumber Data:</strong> <code>Terlindungi (Mode Admin Aktif)</code></div>' +
         '<div><strong>Sinkronisasi Terakhir:</strong> ' + esc(meta.syncedAt || '-') + ' WITA' +
           (typeof meta.latencyMs === 'number' ? ' • <strong>' + meta.latencyMs + ' ms</strong> (' + (meta.tabsLoaded || 0) + '/' + (meta.tabsTotal || 8) + ' tab)' : '') +
         '</div>';
@@ -3238,13 +3287,39 @@
       const resetBtn = document.getElementById('btnResetStaffChart');
       const detailBtn = document.getElementById('btnStaffChartDetail');
       const innerWrap = document.getElementById('staffChartInner');
-      const staffCard = document.getElementById('staffChartCard');
-      const staffRow = document.getElementById('staffRecapRow');
+      const tableWrap = document.getElementById('staffTableWrap');
+      const chartWrap = document.getElementById('staffChartWrap');
+      const cardTitle = document.getElementById('staffCardTitle');
+      const cardSub = document.getElementById('staffCardSubtitle');
+      const recapBody = document.getElementById('staffRecapTableBody');
+
+      // Render Tabel Rekap Kinerja Staf (persis format tabel Dashboard: Nama staf, Daily Check, Plan PM, Complain Baru, Selesai, Belum Done, Lanjutan Shift)
+      if (recapBody) {
+        if (!list.length) {
+          recapBody.innerHTML = '<tr><td colspan="7" class="empty-state">Belum ada data staf pada filter aktif.</td></tr>';
+        } else {
+          recapBody.innerHTML = list.map(function (s) {
+            const safeName = s.name.replace(/'/g, "\\'");
+            const isSel = selectedStaff && s.name === selectedStaff;
+            return '<tr class="' + (isSel ? 'active-staff-row' : '') + '" onclick="focusStaffChart(\'' + safeName + '\')" title="Klik untuk melihat grafik kinerja ' + esc(s.name) + '">' +
+              '<td><strong>' + esc(s.name) + '</strong></td>' +
+              '<td class="num-cell">' + s.daily.size + '</td>' +
+              '<td class="num-cell">' + s.pm.size + '</td>' +
+              '<td class="num-cell">' + s.compAll.size + '</td>' +
+              '<td class="num-cell" style="color:#059669;font-weight:600;">' + s.compDone.size + '</td>' +
+              '<td class="num-cell" style="color:' + (s.compOpen.size > 0 ? '#DC2626;font-weight:700;' : '#64748B;') + '">' + s.compOpen.size + '</td>' +
+              '<td class="num-cell">' + s.handover.size + '</td>' +
+            '</tr>';
+          }).join('');
+        }
+      }
 
       destroyChart('staffPerf');
       if (selectedStaff) {
-        if (staffCard) staffCard.style.display = '';
-        if (staffRow) staffRow.classList.remove('single-col');
+        if (tableWrap) tableWrap.style.display = 'none';
+        if (chartWrap) chartWrap.style.display = 'block';
+        if (cardTitle) cardTitle.textContent = 'Grafik Kinerja Staf — ' + selectedStaff;
+        if (cardSub) cardSub.textContent = 'Grafik khusus staf terpilih (klik "Kembali ke Tabel" untuk melihat tabel semua staf)';
         const st = map[selectedStaff] || {
           name: selectedStaff,
           daily: new Set(),
@@ -3305,9 +3380,12 @@
           }
         });
       } else {
-        // Sembunyikan grafik semua karyawan di Dashboard; hanya tampil saat nama staf diklik / dipilih
-        if (staffCard) staffCard.style.display = 'none';
-        if (staffRow) staffRow.classList.add('single-col');
+        // Default Dashboard: tampilkan Tabel Rekap Kinerja Staf (grafik hanya muncul saat nama staf diklik)
+        if (tableWrap) tableWrap.style.display = 'block';
+        if (chartWrap) chartWrap.style.display = 'none';
+        if (cardTitle) cardTitle.textContent = 'Rekap Kinerja Staf';
+        if (cardSub) cardSub.textContent = 'Klik nama staf pada tabel di bawah untuk menampilkan grafik kinerja khusus staf tersebut';
+        if (countBadge) countBadge.textContent = list.length + ' Staf';
         if (resetBtn) resetBtn.style.display = 'none';
         if (detailBtn) detailBtn.style.display = 'none';
       }
@@ -4505,7 +4583,7 @@
         });
         lines.push('');
       }
-      lines.push('🔗 Detail live: https://mitjjn02-del.github.io/nipah-engineering-monitoring/');
+      lines.push('🔗 Detail live: ' + (window.location.origin + window.location.pathname));
       lines.push('Mohon dukungan & update progres dari divisi terkait agar tiket segera *DONE*. Terima kasih 🙏');
       return lines.join('\n');
     }
@@ -4561,6 +4639,29 @@
       clearTimeout(window._toastTimer);
       window._toastTimer = setTimeout(function () { el.classList.remove('show'); }, 3500);
     }
+
+    // Proteksi Anti-Inspect / Anti-View-Source ringan pada browser
+    (function initClientShield() {
+      document.addEventListener('contextmenu', function (e) {
+        const tag = e.target && e.target.tagName ? e.target.tagName : '';
+        if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+        e.preventDefault();
+      });
+      document.addEventListener('keydown', function (e) {
+        const k = String(e.key || '').toUpperCase();
+        const ctrl = e.ctrlKey || e.metaKey;
+        if (
+          k === 'F12' ||
+          (ctrl && e.shiftKey && (k === 'I' || k === 'J' || k === 'C')) ||
+          (ctrl && (k === 'U' || k === 'S'))
+        ) {
+          e.preventDefault();
+          e.stopPropagation();
+          showToast('Halaman ini dilindungi. Akses kode sumber dinonaktifkan.', 'error');
+          return false;
+        }
+      }, true);
+    })();
   </script>
 </body>
 </html>

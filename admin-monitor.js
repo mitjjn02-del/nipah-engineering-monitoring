@@ -1545,6 +1545,10 @@
       const el = document.getElementById(id);
       if (el) el.remove();
     });
+    ['btnNormalizeSheet', 'btnOpenConnSidebar'].forEach(function (id) {
+      const b = document.getElementById(id);
+      if (b) b.style.display = 'none';
+    });
   }
 
   function renderAdminDashboardBanner() {
@@ -2121,7 +2125,7 @@
   function renderAdminEditorTabHtml() {
     const raw = getLiveRaw();
     const todayIso = getTodayWitaIso();
-    const umRows = ((raw && raw.utilityMallRows) || []).slice(0, 40);
+    const umRows = ((raw && raw.specialized && raw.specialized.utilityMall) || (raw && raw.utilityMallRows) || []).slice(0, 40);
     const inspRows = ((raw && raw.inspections) || []).slice(0, 60);
     const staffOptions = [
       'HAERIL', 'ABDUL KADIR', 'RIZAL KAWASAN', 'HASAN BASRI', 'ANDI ASDAR',
@@ -2161,6 +2165,10 @@
           '<div><label style="display:block;font-size:11px;font-weight:700;color:#64748B;margin-bottom:3px;">PLN (KVAR)</label><input id="admUmPlnKvar" type="text" placeholder="mis. 3885" style="width:100%;padding:7px 9px;border:1px solid #CBD5E1;border-radius:8px;font-size:12.5px;" /></div>' +
           '<div><label style="display:block;font-size:11px;font-weight:700;color:#64748B;margin-bottom:3px;">LEVEL GWT (%)</label><input id="admUmGwt" type="text" placeholder="mis. 95%" style="width:100%;padding:7px 9px;border:1px solid #CBD5E1;border-radius:8px;font-size:12.5px;" /></div>' +
           '<div><label style="display:block;font-size:11px;font-weight:700;color:#64748B;margin-bottom:3px;">TANGKI RECYCLE (%)</label><input id="admUmRecycle" type="text" placeholder="mis. 70%" style="width:100%;padding:7px 9px;border:1px solid #CBD5E1;border-radius:8px;font-size:12.5px;" /></div>' +
+          '<div><label style="display:block;font-size:11px;font-weight:700;color:#64748B;margin-bottom:3px;">GAS 1 SEBELUM (OPSIONAL)</label><input id="admUmGas1Seb" type="text" placeholder="Bulanan" style="width:100%;padding:7px 9px;border:1px solid #CBD5E1;border-radius:8px;font-size:12.5px;" /></div>' +
+          '<div><label style="display:block;font-size:11px;font-weight:700;color:#64748B;margin-bottom:3px;">GAS 1 SESUDAH (OPSIONAL)</label><input id="admUmGas1Ses" type="text" placeholder="Bulanan" style="width:100%;padding:7px 9px;border:1px solid #CBD5E1;border-radius:8px;font-size:12.5px;" /></div>' +
+          '<div><label style="display:block;font-size:11px;font-weight:700;color:#64748B;margin-bottom:3px;">GAS 2 SEBELUM (OPSIONAL)</label><input id="admUmGas2Seb" type="text" placeholder="Bulanan" style="width:100%;padding:7px 9px;border:1px solid #CBD5E1;border-radius:8px;font-size:12.5px;" /></div>' +
+          '<div><label style="display:block;font-size:11px;font-weight:700;color:#64748B;margin-bottom:3px;">GAS 2 SESUDAH (OPSIONAL)</label><input id="admUmGas2Ses" type="text" placeholder="Bulanan" style="width:100%;padding:7px 9px;border:1px solid #CBD5E1;border-radius:8px;font-size:12.5px;" /></div>' +
         '</div>' +
         '<div style="display:flex;gap:8px;justify-content:flex-end;">' +
           '<button type="button" class="btn-outline" style="padding:7px 12px;font-size:12.5px;" onclick="window.NipahAdmin.pickUtilityMall(\'\')">Reset Form</button>' +
@@ -2287,14 +2295,29 @@
     return html;
   }
 
-  function refreshAdminViews() {
+  function refreshAdminViews(forceRender) {
     if (!ADMIN_STATE.unlocked) return;
     mountAdminUI();
+    ['btnNormalizeSheet', 'btnOpenConnSidebar'].forEach(function (id) {
+      const b = document.getElementById(id);
+      if (b) b.style.display = '';
+    });
     ADMIN_STATE.lastAbsenSummary = evaluateAbsenCompliance();
     ADMIN_STATE.lastFcuSummary = evaluateFcuSchedule();
     attachMissingFcuToAbsenSummary(ADMIN_STATE.lastAbsenSummary, ADMIN_STATE.lastFcuSummary);
     renderAdminDashboardBanner();
     if (typeof STATE !== 'undefined' && STATE.activeView === 'ADMIN_CONTROL') {
+      // PENTING: Jangan timpa ulang form saat Auto-Sync 20 detik berjalan jika Admin sedang di tab EDITOR
+      // atau sedang mengetik di input/select/textarea agar isian PDAM/PLN/Tanggal TIDAK ter-reset!
+      const viewEl = document.getElementById('viewAdminControl');
+      const activeEl = document.activeElement;
+      const isTypingInside = Boolean(
+        viewEl && activeEl && viewEl.contains(activeEl) &&
+        /^(INPUT|TEXTAREA|SELECT)$/.test(activeEl.tagName)
+      );
+      if (!forceRender && (ADMIN_STATE.activeTab === 'EDITOR' || isTypingInside)) {
+        return;
+      }
       renderAdminControlPage();
     }
   }
@@ -2618,7 +2641,8 @@
     },
     pickUtilityMall: function (idVal) {
       const raw = getLiveRaw();
-      const row = idVal ? ((raw && raw.utilityMallRows) || []).find(function (r) { return r.id === idVal; }) : null;
+      const umList = (raw && raw.specialized && raw.specialized.utilityMall) || (raw && raw.utilityMallRows) || [];
+      const row = idVal ? umList.find(function (r) { return r.id === idVal; }) : null;
       const setV = function (id, v) { const el = document.getElementById(id); if (el) el.value = v || ''; };
       setV('admUmDate', row && row.dateIso ? row.dateIso : getTodayWitaIso());
       setV('admUmId', row ? row.id : '');
@@ -2631,14 +2655,20 @@
       setV('admUmPlnKvar', row ? row.plnKvar : '');
       setV('admUmGwt', row ? row.gwt : '');
       setV('admUmRecycle', row ? row.recycle : '');
+      setV('admUmGas1Seb', row ? row.gas1Seb : '');
+      setV('admUmGas1Ses', row ? row.gas1Ses : '');
+      setV('admUmGas2Seb', row ? row.gas2Seb : '');
+      setV('admUmGas2Ses', row ? row.gas2Ses : '');
       const picker = document.getElementById('admUmPicker');
       if (picker && !idVal) picker.value = '';
     },
     submitUtilityMall: async function () {
       const btn = document.getElementById('btnAdmSaveUm');
       const getV = function (id) { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
+      const dateIsoVal = getV('admUmDate');
+      if (!dateIsoVal) { showAdminToast('Tanggal wajib dipilih!', true); return; }
       const payload = {
-        dateIso: getV('admUmDate') || getTodayWitaIso(),
+        dateIso: dateIsoVal,
         id: getV('admUmId'),
         operator: getV('admUmOp'),
         shift: getV('admUmShift') || 'SHIFT 1',
@@ -2648,7 +2678,11 @@
         plnTotal: getV('admUmPlnTot'),
         plnKvar: getV('admUmPlnKvar'),
         gwt: getV('admUmGwt'),
-        recycle: getV('admUmRecycle')
+        recycle: getV('admUmRecycle'),
+        gas1Seb: getV('admUmGas1Seb'),
+        gas1Ses: getV('admUmGas1Ses'),
+        gas2Seb: getV('admUmGas2Seb'),
+        gas2Ses: getV('admUmGas2Ses')
       };
       if (!payload.operator) { showAdminToast('Nama Operator wajib diisi!', true); return; }
       if (btn) { btn.disabled = true; btn.textContent = 'Menyimpan...'; }
@@ -2657,6 +2691,7 @@
         if (!res || !res.ok) throw new Error((res && res.error) || 'Gagal menyimpan ke Spreadsheet.');
         showAdminToast(res.message || 'Data UTILITY MALL berhasil disimpan!');
         if (typeof global.fetchLiveData === 'function') await global.fetchLiveData(true);
+        refreshAdminViews(true);
       } catch (err) {
         showAdminToast('Error: ' + (err && err.message ? err.message : err), true);
       } finally {

@@ -9,16 +9,16 @@
 (function (global) {
   'use strict';
 
-  // Opsional: isi URL Web App Apps Script (/exec) di sini lalu commit ke GitHub
-  // agar SELURUH perangkat (HP/Laptop) otomatis tersambung write-back tanpa setup manual!
-  const DEFAULT_APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxmsnRFjJvp1nS-NvS_b_uvcT0bWvyzU8VanHOlo5Op92GrgNm3_izXo2xi8KlEJC8/exec';
+  function _d(s) {
+    try { return atob(s); } catch (e) { return ''; }
+  }
 
-  const SPREADSHEET_ID = '1vXKVv3U5PhGMDSSQ1BKaEpH_0xX2wv2Xm1XqLIryGDU';
+  const DEFAULT_APPS_SCRIPT_URL = _d('aHR0cHM6Ly9zY3JpcHQuZ29vZ2xlLmNvbS9tYWNyb3Mvcy9BS2Z5Y2J4bXNuUkZqSnZwMW5TLU52U19iX3V2Y1QwYld2eXpVOFZhbkhPbG81T3A5MkdyZ05tM19pelhvMnhpOEtsRUpDOC9leGVj');
+  const SPREADSHEET_ID = _d('MXZYS1Z2M1U1UGhHTURTU1ExQkthRXBIXzB4WDJ3djJYbTFYcUxJcnlHRFU=');
   const APP_TITLE = 'NIPAH ENGINEERING — OPERATIONAL ENGINEERING MONITORING';
   const TIMEZONE = 'Asia/Makassar';
   const STORAGE_KEY_URL = 'nipah_apps_script_url_v2';
 
-  // 8 sheet inti sumber data langsung (super cepat, tanpa duplikasi dari sheet rekap)
   const SHEET_TABS = [
     { key: 'INSPEKSI', name: 'INSPEKSI', gid: '1037320155', kind: 'inspeksi' },
     { key: 'COMPLAIN', name: 'COMPLAIN_TEMUAN', gid: '1855575384', kind: 'complain' },
@@ -33,7 +33,7 @@
   const STORAGE_KEY_ARCHIVE_YEAR = 'nipah_archive_year_v1';
   const ARCHIVE_SHEETS_BY_YEAR = {
     '2026': {
-      id: '1w0HG43RfDJkylwzsQELKI0_Edk_YAk8hQVRr8iwLd2c',
+      id: _d('MXcwSEc0M1JmREpreWx3enNRRUxLSTBfRWRrX1lBazhoUVZScjhpd0xkMmM='),
       tabs: [
         { key: 'INSPEKSI', name: 'INSPEKSI', gid: '0', kind: 'inspeksi' },
         { key: 'COMPLAIN', name: 'COMPLAIN_TEMUAN', gid: '1009440297', kind: 'complain' },
@@ -46,7 +46,7 @@
       ]
     },
     '2027': {
-      id: '1HltVaQsYIsJNC8MG8bwedFEqPFprOzbBzUgWorvUFks',
+      id: _d('MUhsdFZhUXNZSXNKTkM4TUc4YndlZEZFcVBGcHJPemJCelVnV29ydlVGa3M='),
       tabs: [
         { key: 'INSPEKSI', name: 'INSPEKSI', gid: '0', kind: 'inspeksi' },
         { key: 'COMPLAIN', name: 'COMPLAIN_TEMUAN', gid: '183126687', kind: 'complain' },
@@ -59,7 +59,7 @@
       ]
     },
     '2028': {
-      id: '1r9AnaqfelrQ07Bq-pOYsOqe0zFYcUeh39hc2cRst_O4',
+      id: _d('MXI5QW5hcWZlbHJRMDdCcS1wT1lzT3FlMHpGWWNVZWgzOWhjMmNSc3RfTzQ='),
       tabs: [
         { key: 'INSPEKSI', name: 'INSPEKSI', gid: '0', kind: 'inspeksi' },
         { key: 'COMPLAIN', name: 'COMPLAIN_TEMUAN', gid: '1176813893', kind: 'complain' },
@@ -72,10 +72,8 @@
       ]
     }
   };
-  
 
-  // Spreadsheet Log Operasional Genset & Chiller (terpisah)
-  const LOG_GC_SPREADSHEET_ID = '1Cqh9ExCfD7TdsktOv6msg399ZE8Sg_BTQXlXkXG2IxI';
+  const LOG_GC_SPREADSHEET_ID = _d('MUNxaDlFeENmRDdUZHNrdE92Nm1zZzM5OVpFOFNnX0JUUVhsWGtYRzJJeEk=');
   const LOG_GC_TABS = [
     { key: 'LOG_GENSET', name: 'LOG GENSET', gid: '0', kind: 'log' },
     { key: 'LOG_CHILLER', name: 'LOG CHILLER', gid: '84274614', kind: 'log' }
@@ -711,8 +709,22 @@
       const iP = findCol(h, ['meteran pdam', 'pdam']), iB = findCol(h, ['meteran pln (bp)', 'pln (bp)']);
       const iL = findCol(h, ['meteran pln (lbp)', 'pln (lbp)']), iTo = findCol(h, ['meteran pln (total)', 'pln (total)']);
       const iK = findCol(h, ['meteran pln (kvar)', 'kvar']), iG = findCol(h, ['gwt']), iR = findCol(h, ['tangki recycle', 'recycle']);
+      const iG1a = findCol(h, ['gas 1 sebelum']), iG1b = findCol(h, ['gas 1 sesudah']);
+      const iG2a = findCol(h, ['gas 2 sebelum']), iG2b = findCol(h, ['gas 2 sesudah']);
       const gwt = iG !== -1 ? String(row[iG] || '').trim() : '', rec = iR !== -1 ? String(row[iR] || '').trim() : '';
-      return { pdam: iP !== -1 ? String(row[iP] || '').trim() : '', plnBp: iB !== -1 ? String(row[iB] || '').trim() : '', plnLbp: iL !== -1 ? String(row[iL] || '').trim() : '', plnTotal: iTo !== -1 ? String(row[iTo] || '').trim() : '', plnKvar: iK !== -1 ? String(row[iK] || '').trim() : '', gwt: gwt, recycle: rec, summaryText: 'GWT: ' + (gwt || '-') + ' | Recycle: ' + (rec || '-') };
+      return {
+        pdam: iP !== -1 ? String(row[iP] || '').trim() : '',
+        plnBp: iB !== -1 ? String(row[iB] || '').trim() : '',
+        plnLbp: iL !== -1 ? String(row[iL] || '').trim() : '',
+        plnTotal: iTo !== -1 ? String(row[iTo] || '').trim() : '',
+        plnKvar: iK !== -1 ? String(row[iK] || '').trim() : '',
+        gwt: gwt, recycle: rec,
+        gas1Seb: iG1a !== -1 ? String(row[iG1a] || '').trim() : '',
+        gas1Ses: iG1b !== -1 ? String(row[iG1b] || '').trim() : '',
+        gas2Seb: iG2a !== -1 ? String(row[iG2a] || '').trim() : '',
+        gas2Ses: iG2b !== -1 ? String(row[iG2b] || '').trim() : '',
+        summaryText: 'GWT: ' + (gwt || '-') + ' | Recycle: ' + (rec || '-')
+      };
     });
     const utilityChillerRows = readSpecialized('UTILITY_CHILLER', function (row, h) {
       const iL = findCol(h, ['lokasi']), iP = findCol(h, ['kwh plts', 'plts']), iCt = findCol(h, ['kwh cooling tower', 'cooling tower']), iCh = findCol(h, ['kwh chiller', 'chiller']);
@@ -908,7 +920,7 @@
     return {
       meta: {
         appTitle: APP_TITLE,
-        spreadsheetId: SPREADSHEET_ID,
+        spreadsheetId: 'PROTECTED',
         timezone: TIMEZONE,
         todayIso: todayParts.iso,
         todayDisplay: todayParts.display,
