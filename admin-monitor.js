@@ -1102,7 +1102,7 @@
     }
 
     // Track pemakaian ID inspeksi untuk tenant yang muncul lebih dari 1 kali (mis. Uniqlo / H&M / Azko / KBS)
-    // agar 1 ID inputan AppSheet tidak terhitung ganda pada dua tanggal jadwal yang berbeda
+    // dengan 3-PASS MATCHING agar inputan tanggal & shift yang tepat TIDAK pernah dicuri oleh tanggal jadwal sebelumnya!
     const tenantOccCount = {};
     fcu.rows.forEach(function (r) {
       const k = normTenant(r.tenant.replace(/\([^)]*\)/g, ' '));
@@ -1110,9 +1110,7 @@
     });
     const usedInspIdsByTenant = {};
 
-    let doneCount = 0, todayPendingCount = 0, overdueCount = 0, upcomingCount = 0, partialCount = 0;
-
-    const evaluatedRows = fcu.rows.map(function (sched) {
+    const preparedRows = fcu.rows.map(function (sched) {
       const rowKey = fcuRowOverrideKey(fcu, sched);
       const ov = (ADMIN_STATE.fcuOverrides && ADMIN_STATE.fcuOverrides[rowKey]) || null;
       const effDateIso = (ov && ov.dateIso) ? ov.dateIso : sched.dateIso;
@@ -1123,52 +1121,96 @@
       const isDateMoved = Boolean(ov && ov.dateIso && ov.dateIso !== sched.dateIso);
       const isManualDone = Boolean(ov && ov.manualDone);
       const manualNote = (ov && ov.note) ? String(ov.note) : '';
-
       const aliases = extractTenantAliases(sched.tenant);
       const baseKey = normTenant(sched.tenant.replace(/\([^)]*\)/g, ' '));
       const isMultiScheduleTenant = (tenantOccCount[baseKey] || 0) > 1;
       const reqInfo = getFcuTargetRequirement(sched);
-      const requiredCount = reqInfo.count;
-      const unitLabel = reqInfo.label;
-
+      const validShiftsForRow = isShiftSwapped && targetShift ? [targetShift] : mapSesiJamToShifts(sched.sesi, sched.jam);
       if (!usedInspIdsByTenant[baseKey]) usedInspIdsByTenant[baseKey] = new Set();
-      const usedSet = usedInspIdsByTenant[baseKey];
 
-      // Cari kecocokan PM AC di AppSheet (prioritaskan tanggal tepat sama dulu)
-      const candidates = pmAcList.filter(function (insp) {
-        if (!insp.dateIso) return false;
-        if (isMultiScheduleTenant && usedSet.has(insp.id)) return false;
-        const diff = dayDiff(effDateIso, insp.dateIso);
-        const dateOk = isMultiScheduleTenant ? (diff <= 2) : (insp.dateIso.indexOf(ymPrefix) === 0 || diff <= 3);
-        if (!dateOk) return false;
-        return tenantMatchesText(aliases, insp.unit, insp.lokasi, insp.catatan);
+      return {
+        sched: sched,
+        rowKey: rowKey,
+        effDateIso: effDateIso,
+        effDateDisplay: effDateDisplay,
+        defaultShift: defaultShift,
+        targetShift: targetShift,
+        validShiftsForRow: validShiftsForRow,
+        isShiftSwapped: isShiftSwapped,
+        isDateMoved: isDateMoved,
+        isManualDone: isManualDone,
+        manualNote: manualNote,
+        aliases: aliases,
+        baseKey: baseKey,
+        isMultiScheduleTenant: isMultiScheduleTenant,
+        requiredCount: reqInfo.count,
+        unitLabel: reqInfo.label,
+        matched: []
+      };
+    });
+
+    function claimMatches(pRow, filterFn) {
+      const need = pRow.requiredCount - pRow.matched.length;
+      if (pRow.isMultiScheduleTenant && need <= 0) return;
+      const usedSet = usedInspIdsByTenant[pRow.baseKey];
+      const alreadyIds = new Set(pRow.matched.map(function (m) { return m.id; }));
+      const cands = pmAcList.filter(function (insp) {
+        if (!insp.dateIso || alreadyIds.has(insp.id)) return false;
+        if (pRow.isMultiScheduleTenant && usedSet.has(insp.id)) return false;
+        if (!filterFn(insp)) return false;
+        return tenantMatchesText(pRow.aliases, insp.unit, insp.lokasi, insp.catatan);
       }).sort(function (a, b) {
-        return dayDiff(effDateIso, a.dateIso) - dayDiff(effDateIso, b.dateIso);
+        return dayDiff(pRow.effDateIso, a.dateIso) - dayDiff(pRow.effDateIso, b.dateIso);
       });
+      const toTake = pRow.isMultiScheduleTenant ? cands.slice(0, need) : cands;
+      toTake.forEach(function (m) {
+        pRow.matched.push(m);
+        if (pRow.isMultiScheduleTenant) usedSet.add(m.id);
+      });
+    }
 
-      let matched = candidates;
-      if (isMultiScheduleTenant && candidates.length > requiredCount) {
-        // Ambil tepat sejumlah target untuk jadwal ini (kecuali semua ada di tanggal yang sama persis)
-        const exactSameDay = candidates.filter(function (c) { return c.dateIso === effDateIso; });
-        matched = exactSameDay.length >= requiredCount ? exactSameDay.slice(0, requiredCount) : candidates.slice(0, requiredCount);
-      }
-      if (isMultiScheduleTenant) {
-        matched.forEach(function (m) { usedSet.add(m.id); });
-      }
+    // PASS 1: Tanggal persis sama + Shift cocok (mis. H&M 06/12 Shift 3 vs 07/12 Shift 1)
+    preparedRows.forEach(function (pRow) {
+      claimMatches(pRow, function (insp) {
+        if (insp.dateIso !== pRow.effDateIso) return false;
+        const sh = String(insp.shift || '').trim().toUpperCase();
+        return !sh || pRow.validShiftsForRow.indexOf(sh) !== -1 || sh === pRow.targetShift;
+      });
+    });
 
+    // PASS 2: Tanggal persis sama (shift berbeda — mis. tukar shift pada hari yang sama)
+    preparedRows.forEach(function (pRow) {
+      claimMatches(pRow, function (insp) {
+        return insp.dateIso === pRow.effDateIso;
+      });
+    });
+
+    // PASS 3: Toleransi tanggal (±2 hari untuk multi-jadwal, atau bulan sama / ±3 hari untuk 1x/bulan) hanya untuk sisa inputan yang belum terpakai
+    preparedRows.forEach(function (pRow) {
+      claimMatches(pRow, function (insp) {
+        const diff = dayDiff(pRow.effDateIso, insp.dateIso);
+        return pRow.isMultiScheduleTenant ? (diff <= 2) : (insp.dateIso.indexOf(ymPrefix) === 0 || diff <= 3);
+      });
+    });
+
+    let doneCount = 0, todayPendingCount = 0, overdueCount = 0, upcomingCount = 0, partialCount = 0;
+
+    const evaluatedRows = preparedRows.map(function (pRow) {
+      const sched = pRow.sched;
+      const matched = pRow.matched;
       const matchedCount = matched.length;
-      const remainingCount = isManualDone ? 0 : Math.max(0, requiredCount - matchedCount);
-      const isPartial = !isManualDone && matchedCount > 0 && remainingCount > 0;
+      const remainingCount = pRow.isManualDone ? 0 : Math.max(0, pRow.requiredCount - matchedCount);
+      const isPartial = !pRow.isManualDone && matchedCount > 0 && remainingCount > 0;
       if (isPartial) partialCount++;
 
       let status = 'UPCOMING';
-      if (isManualDone || remainingCount === 0) {
+      if (pRow.isManualDone || remainingCount === 0) {
         status = 'DONE';
         doneCount++;
-      } else if (effDateIso === todayIso) {
+      } else if (pRow.effDateIso === todayIso) {
         status = 'TODAY';
         todayPendingCount++;
-      } else if (effDateIso < todayIso) {
+      } else if (pRow.effDateIso < todayIso) {
         status = 'OVERDUE';
         overdueCount++;
       } else {
@@ -1176,24 +1218,24 @@
         upcomingCount++;
       }
 
-      const dutyInfo = getShiftStaffOnDate(effDateIso, targetShift);
+      const dutyInfo = getShiftStaffOnDate(pRow.effDateIso, pRow.targetShift);
 
       return Object.assign({}, sched, {
-        rowKey: rowKey,
-        dateIso: effDateIso,
-        dateDisplay: effDateDisplay,
+        rowKey: pRow.rowKey,
+        dateIso: pRow.effDateIso,
+        dateDisplay: pRow.effDateDisplay,
         origDateIso: sched.dateIso,
         origDateDisplay: sched.dateDisplay,
         status: status,
-        defaultShift: defaultShift,
-        targetShift: targetShift,
-        isShiftSwapped: isShiftSwapped,
-        isDateMoved: isDateMoved,
-        isManualDone: isManualDone,
-        manualNote: manualNote,
+        defaultShift: pRow.defaultShift,
+        targetShift: pRow.targetShift,
+        isShiftSwapped: pRow.isShiftSwapped,
+        isDateMoved: pRow.isDateMoved,
+        isManualDone: pRow.isManualDone,
+        manualNote: pRow.manualNote,
         dutyInfo: dutyInfo,
-        requiredCount: requiredCount,
-        unitLabel: unitLabel,
+        requiredCount: pRow.requiredCount,
+        unitLabel: pRow.unitLabel,
         matchedCount: matchedCount,
         remainingCount: remainingCount,
         isPartial: isPartial,
