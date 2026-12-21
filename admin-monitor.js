@@ -1185,11 +1185,14 @@
       });
     });
 
-    // PASS 3: Toleransi tanggal (±2 hari untuk multi-jadwal, atau bulan sama / ±3 hari untuk 1x/bulan) hanya untuk sisa inputan yang belum terpakai
+    // PASS 3: Toleransi tanggal (bulan sama / ±3 hari) HANYA untuk tenant jadwal tunggal (1x/bulan).
+    // Untuk tenant multi-jadwal beda hari (mis. Uniqlo tgl 3/4/5, H&M tgl 6/7, Azko tgl 13/14, KBS tgl 15/16/17),
+    // WAJIB tanggal persis sama agar inputan tanggal 5 TIDAK pernah bocor masuk ke jadwal tanggal 4!
     preparedRows.forEach(function (pRow) {
+      if (pRow.isMultiScheduleTenant) return;
       claimMatches(pRow, function (insp) {
         const diff = dayDiff(pRow.effDateIso, insp.dateIso);
-        return pRow.isMultiScheduleTenant ? (diff <= 2) : (insp.dateIso.indexOf(ymPrefix) === 0 || diff <= 3);
+        return insp.dateIso.indexOf(ymPrefix) === 0 || diff <= 3;
       });
     });
 
