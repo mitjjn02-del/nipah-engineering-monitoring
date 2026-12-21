@@ -848,6 +848,15 @@
     (raw.complains || []).forEach(function (c) {
       addEntry(c.dateIso, c.staffList || [], 'COMP', c.id);
     });
+    (raw.inspeksiComplainEntries || []).forEach(function (c) {
+      addEntry(c.dateIso, c.staffList || [], 'COMP', c.id);
+    });
+    const spec = raw.specialized || {};
+    ['gas', 'hydrant', 'utilityMall', 'utilityChiller', 'putr'].forEach(function (k) {
+      (spec[k] || []).forEach(function (s) {
+        addEntry(s.dateIso, s.staffList || [], 'DC', s.id);
+      });
+    });
     ['gasRows', 'hydrantRows', 'utilityMallRows', 'utilityChillerRows', 'putrRows'].forEach(function (k) {
       (raw[k] || []).forEach(function (s) {
         addEntry(s.dateIso, s.staffList || [], 'DC', s.id);
@@ -1637,6 +1646,11 @@
         const validShifts = mapSesiJamToShifts(r.sesi, r.jam);
         if (validShifts.indexOf(staffShift) === -1) return;
 
+        // Jika karyawan SUDAH mengisi salah satu (Daily Check, PM, atau Complain) di tanggal ini,
+        // tanggal tersebut sudah tercatat menginput -> tidak lagi muncul di peringatan Rekap Absen.
+        const isMissingDateForStaff = Boolean(m.missingDateIsoMap && m.missingDateIsoMap[r.dateIso]);
+        if (!isMissingDateForStaff) return;
+
         // Lewati jika karyawan ditandai "Tidak Ikut Cuci" pada tanggal ini atau filter Khusus Divisi AC aktif
         if (isStaffExemptFromFcu(r.dateIso, m.name)) return;
         if (ADMIN_STATE.fcuAcOnly && !isAcStaff) return;
@@ -1667,14 +1681,18 @@
     });
 
     absenSum.dailyRows.forEach(function (dr) {
-      dr.missingFcuToday = byStaffOnSelDate[dr.name] || [];
+      dr.missingFcuToday = dr.filled ? [] : (byStaffOnSelDate[dr.name] || []);
       dr.isFcuExemptToday = isStaffExemptFromFcu(absenSum.selectedDateIso, dr.name);
-      dr.hasUnfilledFcuOnShiftToday = Boolean(dr.isWorking && hasUnfilledShiftOnSelDate[dr.shift]);
+      dr.hasUnfilledFcuOnShiftToday = Boolean(dr.isWorking && !dr.filled && hasUnfilledShiftOnSelDate[dr.shift]);
     });
   }
 
-  function formatMissingFcuGroupedHtml(items) {
-    if (!items || !items.length) return '<span style="color:#15803D;">Tidak ada jadwal FCU terlewat</span>';
+  function formatMissingFcuGroupedHtml(items, missingCount) {
+    if (!items || !items.length) {
+      return missingCount === 0
+        ? '<span style="color:#15803D;font-weight:600;">Sudah tercatat menginput di semua hari masuk ✓</span>'
+        : '<span style="color:#15803D;">Tidak ada jadwal FCU di tgl belum isi</span>';
+    }
     const byDate = {};
     const order = [];
     items.forEach(function (it) {
@@ -1920,7 +1938,7 @@
               const hasIssue = m.missingCount > 0 || (m.missingFcuItems && m.missingFcuItems.length > 0);
               const cls = hasIssue ? 'row-miss' : '';
               const fcuColHtml = ADMIN_STATE.fcuData
-                ? formatMissingFcuGroupedHtml(m.missingFcuItems)
+                ? formatMissingFcuGroupedHtml(m.missingFcuItems, m.missingCount)
                 : '<span style="color:#94A3B8;font-size:11px;">Upload Jadwal FCU dulu</span>';
               const waBtn = hasIssue
                 ? '<button type="button" class="admin-btn-wa admin-btn-sm" onclick="window.NipahAdmin.sendMonthlyStaffWa(' + mIdx + ')">📱 WA</button>'

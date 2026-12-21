@@ -8,10 +8,10 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
-  <script src="./sheets-live-client.js?v=20261217-1"></script>
+  <script src="./sheets-live-client.js?v=20261221-2"></script>
     <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
-  <script src="./admin-monitor.js?v=20261218-10" defer></script>
+  <script src="./admin-monitor.js?v=20261221-11" defer></script>
 
   <style>
     :root {
@@ -864,6 +864,9 @@
       grid-template-columns: 1.5fr 1fr;
       gap: 16px;
     }
+    .grid-2-staff.single-col {
+      grid-template-columns: 1fr;
+    }
     .staff-chart-scroll {
       overflow-x: auto;
       padding-bottom: 4px;
@@ -1614,17 +1617,17 @@
             </div>
           </section>
 
-          <!-- Baris Visualisasi 2 Kolom (2): Kinerja Staf + Rekap Aktivitas & Complain per Fungsi -->
-          <section class="grid-2-staff">
-            <div class="card" style="min-width:0;">
+          <!-- Baris Visualisasi 2 Kolom (2): Kinerja Staf (muncul saat nama staf diklik) + Rekap Aktivitas & Complain per Fungsi -->
+          <section id="staffRecapRow" class="grid-2-staff single-col">
+            <div id="staffChartCard" class="card" style="min-width:0;display:none;">
               <div class="card-header">
                 <div>
                   <div class="card-title">Grafik Kinerja &amp; Prospek Kerja Staf</div>
-                  <div class="card-subtitle">Klik nama staf di daftar Ringkasan Kinerja Staf (atau pilih di filter Nama Staf) untuk menampilkan grafik khusus staf tersebut</div>
+                  <div class="card-subtitle">Grafik khusus staf terpilih (Daily Check, PM, Complain, Selesai &amp; Belum Done)</div>
                 </div>
                 <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                   <button id="btnStaffChartDetail" type="button" class="btn-outline" style="display:none;padding:4px 10px;font-size:11px;" onclick="openFocusedStaffModal()">Lihat Detail</button>
-                  <button id="btnResetStaffChart" type="button" class="btn-outline" style="display:none;padding:4px 10px;font-size:11px;" onclick="resetStaffChartFocus()">Tampilkan Semua Staf</button>
+                  <button id="btnResetStaffChart" type="button" class="btn-outline" style="display:none;padding:4px 10px;font-size:11px;" onclick="resetStaffChartFocus()">✕ Tutup Grafik</button>
                   <span id="staffChartCountBadge" class="badge badge-blue">0 Staf</span>
                 </div>
               </div>
@@ -1688,7 +1691,7 @@
               <div class="card-header">
                 <div>
                   <div class="card-title">Ringkasan Kinerja Staf</div>
-                  <div class="card-subtitle">Top kontribusi aktivitas (ID Unik)</div>
+                  <div class="card-subtitle">Klik nama staf untuk menampilkan grafik kinerjanya</div>
                 </div>
                 <span class="badge badge-indigo">Ranking</span>
               </div>
@@ -3235,9 +3238,13 @@
       const resetBtn = document.getElementById('btnResetStaffChart');
       const detailBtn = document.getElementById('btnStaffChartDetail');
       const innerWrap = document.getElementById('staffChartInner');
+      const staffCard = document.getElementById('staffChartCard');
+      const staffRow = document.getElementById('staffRecapRow');
 
       destroyChart('staffPerf');
       if (selectedStaff) {
+        if (staffCard) staffCard.style.display = '';
+        if (staffRow) staffRow.classList.remove('single-col');
         const st = map[selectedStaff] || {
           name: selectedStaff,
           daily: new Set(),
@@ -3298,47 +3305,11 @@
           }
         });
       } else {
-        const allChartList = list;
-        const labels = allChartList.map(function (s) { return s.name; });
-        if (countBadge) countBadge.textContent = allChartList.length + ' Staf';
+        // Sembunyikan grafik semua karyawan di Dashboard; hanya tampil saat nama staf diklik / dipilih
+        if (staffCard) staffCard.style.display = 'none';
+        if (staffRow) staffRow.classList.add('single-col');
         if (resetBtn) resetBtn.style.display = 'none';
         if (detailBtn) detailBtn.style.display = 'none';
-        if (innerWrap) {
-          const minW = Math.max(540, allChartList.length * 42);
-          innerWrap.style.minWidth = minW + 'px';
-        }
-
-        STATE.charts.staffPerf = new Chart(document.getElementById('chartStaffPerformance'), {
-          type: 'bar',
-          data: {
-            labels: labels,
-            datasets: [
-              { label: 'Daily Check', data: allChartList.map(function (s) { return s.daily.size; }), backgroundColor: '#2563EB', borderRadius: 3 },
-              { label: 'PM', data: allChartList.map(function (s) { return s.pm.size; }), backgroundColor: '#10B981', borderRadius: 3 },
-              { label: 'Complain', data: allChartList.map(function (s) { return s.compAll.size; }), backgroundColor: '#F59E0B', borderRadius: 3 },
-              { label: 'Complain Selesai', data: allChartList.map(function (s) { return s.compDone.size; }), backgroundColor: '#059669', borderRadius: 3 },
-              { label: 'Complain Belum Done', data: allChartList.map(function (s) { return s.compOpen.size; }), backgroundColor: '#EF4444', borderRadius: 3 }
-            ]
-          },
-          options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            onClick: function (evt, els) {
-              if (!els || !els.length) return;
-              focusStaffChart(labels[els[0].index]);
-            },
-            plugins: {
-              legend: { position: 'top', labels: { usePointStyle: true, boxWidth: 7, font: { size: 10.5, weight: '600' } } }
-            },
-            scales: {
-              x: {
-                grid: { display: false },
-                ticks: { autoSkip: false, font: { size: 9.5 }, minRotation: 40, maxRotation: 50 }
-              },
-              y: { beginAtZero: true, ticks: { precision: 0, font: { size: 11 } }, grid: { color: '#F1F5F9' } }
-            }
-          }
-        });
       }
 
       // Kartu Ringkasan Kinerja Staf (Seluruh staf dengan progress bar, bisa discroll)

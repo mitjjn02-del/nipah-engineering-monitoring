@@ -499,6 +499,8 @@
     }
 
     // A. Sumber EKSKLUSIF Daily Check & PM: sheet "INSPEKSI" (1 ID Unik = 1 Data)
+    // Sekaligus simpan daftar aktivitas COMPLAIN langsung dari INSPEKSI untuk cek kepatuhan absen (jaga-jaga sebelum sinkron ke COMPLAIN_TEMUAN)
+    const inspeksiComplainEntries = [];
     (function ingestInspeksiOnly() {
       const ds = byKey.INSPEKSI;
       if (!ds || !ds.rows.length) return;
@@ -531,11 +533,18 @@
 
         const rawAkt = cAkt !== -1 ? row[cAkt] : '';
         const activity = rawAkt ? normalizeActivity(rawAkt) : '';
+        const rawDate = cDate !== -1 ? row[cDate] : '';
+        const parsedDate = rawDate ? parseAndFixDate(rawDate, todayStamp, todayParts) : null;
+        if (activity === 'COMPLAIN') {
+          const compStaff = cStaff !== -1 ? parseStaffList(row[cStaff]) : [];
+          if (parsedDate && compStaff.length) {
+            inspeksiComplainEntries.push({ id: idKey, dateIso: parsedDate.iso, staffList: compStaff });
+          }
+          continue;
+        }
         // Hanya ambil DAILY CHECK dan PM dari sheet INSPEKSI (Complain diambil eksklusif dari COMPLAIN_TEMUAN)
         if (activity !== 'DAILY CHECK' && activity !== 'PM') continue;
 
-        const rawDate = cDate !== -1 ? row[cDate] : '';
-        const parsedDate = rawDate ? parseAndFixDate(rawDate, todayStamp, todayParts) : null;
         if (parsedDate && parsedDate.fixed) recordAnomaly('date', idKey, sheetName, rawDate, parsedDate.display);
 
         const rawJam = cJam !== -1 ? row[cJam] : '';
@@ -914,6 +923,7 @@
       inspections: finalInspections,
       detailItems: finalDetailItems,
       complains: finalComplains,
+      inspeksiComplainEntries: strictYearFilter ? inspeksiComplainEntries.filter(matchStrictYear) : inspeksiComplainEntries,
       tankFuel: tankFuel,
       specialized: {
         gas: finalGasRows, hydrant: finalHydrantRows, utilityMall: finalUtilityMallRows,
