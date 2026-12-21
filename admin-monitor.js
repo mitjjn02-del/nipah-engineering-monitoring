@@ -1121,6 +1121,8 @@
       const isDateMoved = Boolean(ov && ov.dateIso && ov.dateIso !== sched.dateIso);
       const isManualDone = Boolean(ov && ov.manualDone);
       const manualNote = (ov && ov.note) ? String(ov.note) : '';
+      const isNotWashed = Boolean(!isManualDone && ov && ov.notWashed);
+      const notWashedNote = (ov && ov.notWashedNote) ? String(ov.notWashedNote) : '';
       const aliases = extractTenantAliases(sched.tenant);
       const baseKey = normTenant(sched.tenant.replace(/\([^)]*\)/g, ' '));
       const isMultiScheduleTenant = (tenantOccCount[baseKey] || 0) > 1;
@@ -1140,6 +1142,8 @@
         isDateMoved: isDateMoved,
         isManualDone: isManualDone,
         manualNote: manualNote,
+        isNotWashed: isNotWashed,
+        notWashedNote: notWashedNote,
         aliases: aliases,
         baseKey: baseKey,
         isMultiScheduleTenant: isMultiScheduleTenant,
@@ -1196,7 +1200,7 @@
       });
     });
 
-    let doneCount = 0, todayPendingCount = 0, overdueCount = 0, upcomingCount = 0, partialCount = 0;
+    let doneCount = 0, todayPendingCount = 0, overdueCount = 0, upcomingCount = 0, partialCount = 0, notWashedCount = 0;
 
     const evaluatedRows = preparedRows.map(function (pRow) {
       const sched = pRow.sched;
@@ -1205,6 +1209,7 @@
       const remainingCount = pRow.isManualDone ? 0 : Math.max(0, pRow.requiredCount - matchedCount);
       const isPartial = !pRow.isManualDone && matchedCount > 0 && remainingCount > 0;
       if (isPartial) partialCount++;
+      if (pRow.isNotWashed && remainingCount > 0) notWashedCount++;
 
       let status = 'UPCOMING';
       if (pRow.isManualDone || remainingCount === 0) {
@@ -1236,6 +1241,8 @@
         isDateMoved: pRow.isDateMoved,
         isManualDone: pRow.isManualDone,
         manualNote: pRow.manualNote,
+        isNotWashed: Boolean(pRow.isNotWashed && remainingCount > 0),
+        notWashedNote: pRow.notWashedNote,
         dutyInfo: dutyInfo,
         requiredCount: pRow.requiredCount,
         unitLabel: pRow.unitLabel,
@@ -1255,6 +1262,7 @@
       overdueCount: overdueCount,
       upcomingCount: upcomingCount,
       partialCount: partialCount,
+      notWashedCount: notWashedCount,
       pendingTotal: todayPendingCount + overdueCount,
       targetMode: ADMIN_STATE.fcuTargetMode === 'PHASE' ? 'PHASE' : 'UNIT',
       rows: evaluatedRows
@@ -1363,6 +1371,7 @@
     }
 
     function fmtShortfall(r) {
+      if (r.isNotWashed) return ' — *[TIDAK DICUCI' + (r.notWashedNote ? (': ' + r.notWashedNote) : '') + ']*';
       if (r.isPartial) return ' — *baru ' + r.matchedCount + '/' + r.requiredCount + ' (kurang ' + r.remainingCount + ' ' + r.unitLabel + ')*';
       if (r.requiredCount > 1) return ' — *(0/' + r.requiredCount + ' ' + r.unitLabel + ')*';
       return '';
@@ -1691,10 +1700,11 @@
     if (!absen) return;
     const todayIso = getTodayWitaIso();
 
-    // HANYA ambil jadwal PM FCU yang MEMANG BELUM DI-INPUT siapapun (TODAY / OVERDUE).
-    // Jika FCU sudah selesai di-PM & diinput rekan satu shift, otomatis TIDAK muncul lagi di karyawan lain yang tidak ikut mencuci.
+    // HANYA ambil jadwal PM FCU yang MEMANG BELUM DI-INPUT siapapun (TODAY / OVERDUE) dan BUKAN status "Tidak Dicuci".
+    // Jika tenant ditandai "Tidak Dicuci", karyawan di absen tetap terhitung normal (tidak disalahkan), sementara tenant tetap muncul di tab Belum PM.
     const unfilledFcu = fcuSum.rows.filter(function (r) {
-      return (r.status === 'TODAY' || r.status === 'OVERDUE') &&
+      return !r.isNotWashed &&
+        (r.status === 'TODAY' || r.status === 'OVERDUE') &&
         r.dateIso && r.dateIso <= todayIso &&
         Number(r.dateIso.slice(0, 4)) === Number(absen.year) &&
         Number(r.dateIso.slice(5, 7)) === Number(absen.month);
@@ -2123,6 +2133,8 @@
                   badge = '<span class="admin-badge ab-green">✅ SELESAI (MANUAL)</span>';
                 } else if (r.status === 'DONE') {
                   badge = '<span class="admin-badge ab-green">✅ SUDAH PM' + (r.requiredCount > 1 ? (' (' + r.matchedCount + '/' + r.requiredCount + ')') : '') + '</span>';
+                } else if (r.isNotWashed) {
+                  badge = '<span class="admin-badge ab-slate" style="background:#FEF3C7;color:#92400E;border:1px solid #F59E0B;">🚫 TIDAK DICUCI</span>';
                 } else if (r.isPartial) {
                   badge = '<span class="admin-badge ' + (r.status === 'OVERDUE' ? 'ab-red' : 'ab-amber') + '">⚠️ KURANG ' + r.remainingCount + ' ' + lblUp + ' (' + r.matchedCount + '/' + r.requiredCount + ')</span>';
                 } else if (r.status === 'TODAY') {
@@ -2187,15 +2199,23 @@
                   }
                 } else if (r.isManualDone) {
                   matchTxt = '<span style="color:#15803D;font-weight:700;font-size:11.5px;">✓ Diselesaikan manual' + (r.manualNote ? (' (' + escHtml(r.manualNote) + ')') : '') + '</span>';
+                } else if (r.isNotWashed) {
+                  matchTxt = '<span style="color:#92400E;font-weight:700;font-size:11.5px;">🚫 Tidak dicuci' + (r.notWashedNote ? (': ' + escHtml(r.notWashedNote)) : '') + '</span><div style="font-size:10.5px;color:#64748B;margin-top:2px;">Tetap tercatat di Belum PM (absen staf tidak terkena penalti)</div>';
                 } else {
                   matchTxt = '<span style="color:#94A3B8;">Belum ada input PM AC' + (r.requiredCount > 1 ? (' (0/' + r.requiredCount + ' ' + escHtml(r.unitLabel) + ')') : '') + '</span>';
                 }
                 let btn = '<span style="color:#94A3B8;font-size:11px;">-</span>';
                 if (r.isManualDone) {
                   btn = '<button type="button" class="btn-outline admin-btn-sm" onclick="window.NipahAdmin.unmarkFcuRowDone(\'' + rkSafe + '\')" title="Batalkan tanda selesai manual">↩ Batal</button>';
+                } else if (r.isNotWashed) {
+                  btn = '<div style="display:flex;gap:4px;flex-wrap:wrap;">' +
+                    '<button type="button" class="btn-outline admin-btn-sm" onclick="window.NipahAdmin.unmarkFcuRowNotWashed(\'' + rkSafe + '\')" title="Batalkan status Tidak Dicuci">↩ Batal</button>' +
+                    '<button type="button" class="btn-outline admin-btn-sm" style="color:#15803D;border-color:#86EFAC;background:#F0FDF4;" onclick="window.NipahAdmin.markFcuRowDone(\'' + rkSafe + '\',\'' + tenantSafe + '\',\'' + escHtml(r.targetShift) + '\')" title="Tandai tenant ini sudah diselesaikan">✅ Selesai</button>' +
+                  '</div>';
                 } else if (r.status === 'TODAY' || r.status === 'OVERDUE') {
                   btn = '<div style="display:flex;gap:4px;flex-wrap:wrap;">' +
                     '<button type="button" class="btn-outline admin-btn-sm" style="color:#15803D;border-color:#86EFAC;background:#F0FDF4;" onclick="window.NipahAdmin.markFcuRowDone(\'' + rkSafe + '\',\'' + tenantSafe + '\',\'' + escHtml(r.targetShift) + '\')" title="Tandai tenant ini sudah diselesaikan">✅ Selesai</button>' +
+                    '<button type="button" class="btn-outline admin-btn-sm" style="color:#92400E;border-color:#FCD34D;background:#FFFBEB;" onclick="window.NipahAdmin.markFcuRowNotWashed(\'' + rkSafe + '\',\'' + tenantSafe + '\')" title="Tandai tenant tidak dicuci (tetap muncul di Belum PM, tidak membebani absen karyawan)">🚫 Tdk Dicuci</button>' +
                     '<button type="button" class="admin-btn-wa admin-btn-sm" onclick="window.NipahAdmin.sendFcuWaSingle(' + r.no + ')">📱 WA</button>' +
                   '</div>';
                 }
@@ -2662,10 +2682,38 @@
       const cur = Object.assign({}, ADMIN_STATE.fcuOverrides[rowKey] || {});
       cur.manualDone = true;
       cur.note = note.trim();
+      delete cur.notWashed;
+      delete cur.notWashedNote;
       ADMIN_STATE.fcuOverrides[rowKey] = cur;
       saveFcuOverrides();
       refreshAdminViews(true);
       showAdminToast('Jadwal FCU ' + (tenantName || '') + ' berhasil ditandai SELESAI.');
+    },
+    markFcuRowNotWashed: function (rowKey, tenantName) {
+      if (!rowKey) return;
+      const reason = window.prompt('Tandai tenant "' + (tenantName || '') + '" sebagai TIDAK DICUCI?\n(Tetap muncul di daftar Belum PM, tetapi tidak lagi menagih/mengurangi kepatuhan absen karyawan)\n\nAlasan (opsional):', 'Tenant tutup / tidak diizinkan cuci');
+      if (reason === null) return;
+      if (!ADMIN_STATE.fcuOverrides) ADMIN_STATE.fcuOverrides = {};
+      const cur = Object.assign({}, ADMIN_STATE.fcuOverrides[rowKey] || {});
+      cur.notWashed = true;
+      cur.notWashedNote = reason.trim();
+      delete cur.manualDone;
+      delete cur.note;
+      ADMIN_STATE.fcuOverrides[rowKey] = cur;
+      saveFcuOverrides();
+      refreshAdminViews(true);
+      showAdminToast('Tenant ' + (tenantName || '') + ' ditandai TIDAK DICUCI (tetap di Belum PM, absen staf bersih).');
+    },
+    unmarkFcuRowNotWashed: function (rowKey) {
+      if (!rowKey || !ADMIN_STATE.fcuOverrides || !ADMIN_STATE.fcuOverrides[rowKey]) return;
+      const cur = Object.assign({}, ADMIN_STATE.fcuOverrides[rowKey]);
+      delete cur.notWashed;
+      delete cur.notWashedNote;
+      if (Object.keys(cur).length === 0) delete ADMIN_STATE.fcuOverrides[rowKey];
+      else ADMIN_STATE.fcuOverrides[rowKey] = cur;
+      saveFcuOverrides();
+      refreshAdminViews(true);
+      showAdminToast('Status Tidak Dicuci dibatalkan.');
     },
     unmarkFcuRowDone: function (rowKey) {
       if (!rowKey || !ADMIN_STATE.fcuOverrides || !ADMIN_STATE.fcuOverrides[rowKey]) return;
