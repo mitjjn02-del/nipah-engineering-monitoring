@@ -146,8 +146,8 @@
       const excl = localStorage.getItem(KEY_EXCLUDE_NON_TECH);
       ADMIN_STATE.excludeNonTech = excl === null ? true : (excl === '1');
       ADMIN_STATE.fcuAcOnly = localStorage.getItem(KEY_FCU_AC_ONLY) === '1';
-      const savedTargetMode = localStorage.getItem(KEY_FCU_TARGET_MODE);
-      ADMIN_STATE.fcuTargetMode = (savedTargetMode === 'PHASE') ? 'PHASE' : 'UNIT';
+      ADMIN_STATE.fcuTargetMode = 'UNIT';
+      try { localStorage.removeItem(KEY_FCU_TARGET_MODE); } catch (e) {}
       const rawExempt = localStorage.getItem(KEY_FCU_EXEMPT);
       ADMIN_STATE.fcuExemptMap = rawExempt ? (JSON.parse(rawExempt) || {}) : {};
       const rawOv = localStorage.getItem(KEY_FCU_OVERRIDES);
@@ -1097,12 +1097,6 @@
     }
 
     function getFcuTargetRequirement(sched) {
-      const mode = ADMIN_STATE.fcuTargetMode === 'PHASE' ? 'PHASE' : 'UNIT';
-      if (mode === 'PHASE') {
-        const mPhase = String(sched.jenisFcu || '').match(/(\d+)\s*phase/i);
-        const cnt = mPhase ? Math.max(1, Number(mPhase[1]) || 1) : 1;
-        return { count: cnt, label: 'Phase' };
-      }
       const cnt = Math.max(1, Number(sched.jumlahUnit) || 1);
       return { count: cnt, label: 'Unit' };
     }
@@ -2059,7 +2053,6 @@
           }).join('') +
         '</div>' +
         '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
-          '<button type="button" class="' + (ADMIN_STATE.fcuTargetMode === 'PHASE' ? 'btn-primary' : 'btn-outline') + '" style="padding:6px 11px;font-size:12px;" onclick="window.NipahAdmin.toggleFcuTargetMode()" title="Klik untuk ganti acuan wajib input antara kolom Jumlah Unit dan kolom Jenis FCU (1/2/3 Phase)">' + (ADMIN_STATE.fcuTargetMode === 'PHASE' ? '⚡ Target Input: Jumlah Phase' : '🎯 Target Input: Jumlah Unit') + '</button>' +
           '<button type="button" class="' + (ADMIN_STATE.fcuAcOnly ? 'btn-primary' : 'btn-outline') + '" style="padding:6px 11px;font-size:12px;" onclick="window.NipahAdmin.toggleFcuAcOnly()">' + (ADMIN_STATE.fcuAcOnly ? '⭐ Khusus Divisi AC (Aktif)' : '❄️ Semua Tim Shift') + '</button>' +
           (Object.keys(ADMIN_STATE.fcuOverrides || {}).length > 0
             ? '<button type="button" class="btn-outline" style="padding:6px 11px;font-size:12px;color:#B45309;border-color:#FCD34D;" onclick="window.NipahAdmin.resetAllFcuOverrides()" title="Kembalikan semua perubahan tukar shift, tanggal, dan selesai manual ke jadwal PDF asli">↩ Reset Tukar/Selesai (' + Object.keys(ADMIN_STATE.fcuOverrides).length + ')</button>'
