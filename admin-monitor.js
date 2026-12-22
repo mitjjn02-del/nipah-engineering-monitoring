@@ -255,19 +255,21 @@
     if (noParen) aliases.add(noParen);
 
     // Versi isi dalam kurung (kecuali FCU 1,2,3) mis. "White Mode (Bellagio)" -> "bellagio", "Hardware (ZAP)" -> "zap"
-    // Khusus "(ex ...)" mis. "New Fun World (ex Miniso)": JANGAN ambil "miniso" polos agar tidak bentrok dengan tenant Miniso!
+    // Khusus "(ex ...)" mis. "New Fun World (ex Miniso)": JANGAN ambil "miniso" atau "exminiso" berdiri sendiri
+    // agar tidak bentrok dengan tenant "Miniso" atau "Fun World Frenzy"!
     const parenMatches = raw.match(/\(([^)]+)\)/g) || [];
     parenMatches.forEach(function (pm) {
       const rawInner = pm.slice(1, -1).trim();
       if (/^fcu\b/i.test(rawInner)) return;
       if (/^ex\s+/i.test(rawInner)) {
         const afterEx = rawInner.replace(/^ex\s+/i, '').trim();
-        const cleanExSp = normTenant('ex ' + afterEx);
-        const cleanExNoSp = normTenant('ex' + afterEx);
-        const cleanXNoSp = normTenant('x' + afterEx);
-        if (cleanExSp) aliases.add(cleanExSp);
-        if (cleanExNoSp) aliases.add(cleanExNoSp);
-        if (cleanXNoSp) aliases.add(cleanXNoSp);
+        const baseShort = noParen.replace(/^new\s+/i, '').trim();
+        if (baseShort && afterEx) {
+          aliases.add(normTenant(baseShort + ' ex ' + afterEx));
+          aliases.add(normTenant(baseShort + ' x' + afterEx));
+          aliases.add(normTenant(baseShort.replace(/\s+/g, '') + ' x' + afterEx));
+          aliases.add(normTenant(baseShort.replace(/\s+/g, '') + ' ex' + afterEx));
+        }
       } else {
         const cleanInner = normTenant(rawInner);
         if (cleanInner && cleanInner.length >= 2) aliases.add(cleanInner);
@@ -287,17 +289,12 @@
       aliases.add('4 finger');
       aliases.add('4fingers');
     }
-    if (noParen.indexOf('fun world') !== -1 || noParen.indexOf('funworld') !== -1) {
-      aliases.add('funworld');
-      aliases.add('fun world');
-      if (fullClean.indexOf('miniso') !== -1) {
-        aliases.add('funworld xminiso');
-        aliases.add('funworld exminiso');
-        aliases.add('funworld ex miniso');
-        aliases.add('fun world xminiso');
-        aliases.add('xminiso');
-        aliases.add('exminiso');
-      }
+    if ((noParen.indexOf('fun world') !== -1 || noParen.indexOf('funworld') !== -1) && fullClean.indexOf('miniso') !== -1) {
+      aliases.add('funworld xminiso');
+      aliases.add('funworld exminiso');
+      aliases.add('funworld ex miniso');
+      aliases.add('fun world xminiso');
+      aliases.add('fun world ex miniso');
     }
     if (noParen.indexOf('kidzilandia') !== -1 || noParen.indexOf('kidzlandia') !== -1) {
       aliases.add('kidzlandia');
@@ -360,7 +357,8 @@
         const upNoSpace = up.replace(/\s+/g, '');
         if (up === al || upNoSpace === alNoSpace) return true;
         if (alNoSpace.length >= 4 && upNoSpace.length >= 4 &&
-          (upNoSpace.indexOf(alNoSpace) !== -1 || alNoSpace.indexOf(upNoSpace) !== -1)) {
+          (upNoSpace.indexOf(alNoSpace) !== -1 ||
+            (alNoSpace.indexOf(upNoSpace) !== -1 && upNoSpace.length >= alNoSpace.length * 0.72))) {
           return true;
         }
         // Phonetic + Fuzzy Levenshtein (mis. ME GALERRY <-> ME Gallery, Quardian <-> Guardian, Eraphone <-> Erafone, Oh shome <-> OH Some)
@@ -1136,6 +1134,12 @@
       tenantOccCount[k] = (tenantOccCount[k] || 0) + 1;
     });
     const usedInspIdsByTenant = {};
+    // Cegah 1 ID PM AC single-tenant (mis. AC283/AC284 milik "Miniso" 15/12) dicuri oleh tenant lain
+    // (kecuali input gabungan seperti "Excelso dan timur resto" / "HAVA/Huawei")
+    const usedInspIdsGlobal = new Set();
+    function isCombinedMultiTenantUnit(unitStr) {
+      return /(?:\/|,|\bdan\b)/i.test(String(unitStr || ''));
+    }
 
     const preparedRows = fcu.rows.map(function (sched) {
       const rowKey = fcuRowOverrideKey(fcu, sched);
@@ -1201,6 +1205,7 @@
       const cands = pmAcList.filter(function (insp) {
         if (!insp.dateIso || alreadyIds.has(insp.id)) return false;
         if (pRow.isMultiScheduleTenant && usedSet.has(insp.id)) return false;
+        if (!isCombinedMultiTenantUnit(insp.unit) && usedInspIdsGlobal.has(insp.id)) return false;
         if (!filterFn(insp)) return false;
         return tenantMatchesText(pRow.aliases, insp.unit, insp.lokasi, insp.catatan);
       }).sort(function (a, b) {
@@ -1210,6 +1215,7 @@
       toTake.forEach(function (m) {
         pRow.matched.push(m);
         if (pRow.isMultiScheduleTenant) usedSet.add(m.id);
+        if (!isCombinedMultiTenantUnit(m.unit)) usedInspIdsGlobal.add(m.id);
       });
     }
 
