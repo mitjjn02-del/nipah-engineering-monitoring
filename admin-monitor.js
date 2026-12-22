@@ -255,16 +255,26 @@
     if (noParen) aliases.add(noParen);
 
     // Versi isi dalam kurung (kecuali FCU 1,2,3) mis. "White Mode (Bellagio)" -> "bellagio", "Hardware (ZAP)" -> "zap"
+    // Khusus "(ex ...)" mis. "New Fun World (ex Miniso)": JANGAN ambil "miniso" polos agar tidak bentrok dengan tenant Miniso!
     const parenMatches = raw.match(/\(([^)]+)\)/g) || [];
     parenMatches.forEach(function (pm) {
-      const inner = pm.slice(1, -1).replace(/^ex\s*/i, '').trim();
-      if (!/^fcu\b/i.test(inner)) {
-        const cleanInner = normTenant(inner);
+      const rawInner = pm.slice(1, -1).trim();
+      if (/^fcu\b/i.test(rawInner)) return;
+      if (/^ex\s+/i.test(rawInner)) {
+        const afterEx = rawInner.replace(/^ex\s+/i, '').trim();
+        const cleanExSp = normTenant('ex ' + afterEx);
+        const cleanExNoSp = normTenant('ex' + afterEx);
+        const cleanXNoSp = normTenant('x' + afterEx);
+        if (cleanExSp) aliases.add(cleanExSp);
+        if (cleanExNoSp) aliases.add(cleanExNoSp);
+        if (cleanXNoSp) aliases.add(cleanXNoSp);
+      } else {
+        const cleanInner = normTenant(rawInner);
         if (cleanInner && cleanInner.length >= 2) aliases.add(cleanInner);
       }
     });
 
-    // Singkatan populer di Nipah Mall
+    // Singkatan & variasi penulisan populer di Nipah Mall
     if (noParen.indexOf('kalla business school') !== -1) aliases.add('kbs');
     if (noParen.indexOf('urban fashion') !== -1) aliases.add('ufcs');
     if (noParen.indexOf('bakso lapangan tembak') !== -1) aliases.add('blt');
@@ -276,6 +286,23 @@
       aliases.add('4finger');
       aliases.add('4 finger');
       aliases.add('4fingers');
+    }
+    if (noParen.indexOf('fun world') !== -1 || noParen.indexOf('funworld') !== -1) {
+      aliases.add('funworld');
+      aliases.add('fun world');
+      if (fullClean.indexOf('miniso') !== -1) {
+        aliases.add('funworld xminiso');
+        aliases.add('funworld exminiso');
+        aliases.add('funworld ex miniso');
+        aliases.add('fun world xminiso');
+        aliases.add('xminiso');
+        aliases.add('exminiso');
+      }
+    }
+    if (noParen.indexOf('kidzilandia') !== -1 || noParen.indexOf('kidzlandia') !== -1) {
+      aliases.add('kidzlandia');
+      aliases.add('kidzilandia');
+      aliases.add('kidslandia');
     }
     return Array.from(aliases);
   }
@@ -1117,16 +1144,25 @@
       const effDateDisplay = effDateIso ? isoToDmy(effDateIso) : sched.dateDisplay;
       const defaultShift = mapSesiToShift(sched.sesi);
       const targetShift = (ov && ov.shift) ? ov.shift : defaultShift;
-      const isShiftSwapped = Boolean(ov && ov.shift && ov.shift !== defaultShift);
+      const isShiftSwapped = Boolean(ov && ov.shift);
       const isDateMoved = Boolean(ov && ov.dateIso && ov.dateIso !== sched.dateIso);
       const isManualDone = Boolean(ov && ov.manualDone);
       const manualNote = (ov && ov.note) ? String(ov.note) : '';
       const isNotWashed = Boolean(!isManualDone && ov && ov.notWashed);
       const notWashedNote = (ov && ov.notWashedNote) ? String(ov.notWashedNote) : '';
+      const redirDateIso = (ov && ov.redirDateIso) ? String(ov.redirDateIso) : '';
+      const redirShift = (ov && ov.redirShift) ? String(ov.redirShift).trim().toUpperCase() : '';
+      const redirNote = (ov && ov.redirNote) ? String(ov.redirNote) : '';
       const aliases = extractTenantAliases(sched.tenant);
       const baseKey = normTenant(sched.tenant.replace(/\([^)]*\)/g, ' '));
       const isMultiScheduleTenant = (tenantOccCount[baseKey] || 0) > 1;
       const reqInfo = getFcuTargetRequirement(sched);
+      const isSplitNightShift = Boolean(
+        !isShiftSwapped &&
+        /malam/i.test(String(sched.sesi || '')) &&
+        /^22[.:]/.test(String(sched.jam || '').trim()) &&
+        reqInfo.count >= 2
+      );
       const validShiftsForRow = isShiftSwapped && targetShift ? [targetShift] : mapSesiJamToShifts(sched.sesi, sched.jam);
       if (!usedInspIdsByTenant[baseKey]) usedInspIdsByTenant[baseKey] = new Set();
 
@@ -1144,6 +1180,10 @@
         manualNote: manualNote,
         isNotWashed: isNotWashed,
         notWashedNote: notWashedNote,
+        isSplitNightShift: isSplitNightShift,
+        redirDateIso: redirDateIso,
+        redirShift: redirShift,
+        redirNote: redirNote,
         aliases: aliases,
         baseKey: baseKey,
         isMultiScheduleTenant: isMultiScheduleTenant,
@@ -1173,19 +1213,24 @@
       });
     }
 
-    // PASS 1: Tanggal persis sama + Shift cocok (mis. H&M 06/12 Shift 3 vs 07/12 Shift 1)
+    // PASS 1: Tanggal persis sama (atau tanggal alihan sisa) + Shift cocok
     preparedRows.forEach(function (pRow) {
       claimMatches(pRow, function (insp) {
-        if (insp.dateIso !== pRow.effDateIso) return false;
         const sh = String(insp.shift || '').trim().toUpperCase();
-        return !sh || pRow.validShiftsForRow.indexOf(sh) !== -1 || sh === pRow.targetShift;
+        if (insp.dateIso === pRow.effDateIso) {
+          return !sh || pRow.validShiftsForRow.indexOf(sh) !== -1 || sh === pRow.targetShift;
+        }
+        if (pRow.redirDateIso && insp.dateIso === pRow.redirDateIso) {
+          return !sh || !pRow.redirShift || sh === pRow.redirShift;
+        }
+        return false;
       });
     });
 
-    // PASS 2: Tanggal persis sama (shift berbeda — mis. tukar shift pada hari yang sama)
+    // PASS 2: Tanggal persis sama (atau tanggal alihan sisa) tanpa syarat shift
     preparedRows.forEach(function (pRow) {
       claimMatches(pRow, function (insp) {
-        return insp.dateIso === pRow.effDateIso;
+        return insp.dateIso === pRow.effDateIso || (pRow.redirDateIso && insp.dateIso === pRow.redirDateIso);
       });
     });
 
@@ -1211,14 +1256,77 @@
       if (isPartial) partialCount++;
       if (pRow.isNotWashed && remainingCount > 0) notWashedCount++;
 
+      // Hitung pembagian jatah Shift 2 (1 Unit) & Shift 3 (sisa Unit) untuk jadwal Malam 22.00 (>= 2 Unit)
+      let splitInfo = null;
+      if (pRow.isSplitNightShift) {
+        const s2Target = 1;
+        const s3Target = Math.max(1, pRow.requiredCount - 1);
+        let redirMatches = [];
+        if (pRow.redirDateIso) {
+          redirMatches = matched.filter(function (m) {
+            const sh = String(m.shift || '').trim().toUpperCase();
+            if (pRow.redirDateIso !== pRow.effDateIso) {
+              return m.dateIso === pRow.redirDateIso && (!pRow.redirShift || sh === pRow.redirShift);
+            }
+            return pRow.redirShift && pRow.redirShift !== 'SHIFT 2' && sh === pRow.redirShift;
+          });
+        }
+        const origMatches = matched.filter(function (m) { return redirMatches.indexOf(m) === -1; });
+        const s2Matches = origMatches.filter(function (m) { return String(m.shift || '').trim().toUpperCase() === 'SHIFT 2'; });
+        const s3Matches = origMatches.filter(function (m) { return String(m.shift || '').trim().toUpperCase() === 'SHIFT 3'; }).concat(redirMatches);
+        const s2Done = s2Matches.length;
+        const s3Done = s3Matches.length;
+        const s2Need = Math.max(0, s2Target - s2Done);
+        const s3Need = Math.max(0, s3Target - s3Done);
+        const s2Remain = remainingCount === 0 ? 0 : Math.min(remainingCount, s2Need);
+        const s3Remain = remainingCount === 0 ? 0 : Math.min(remainingCount - s2Remain, s3Need);
+        const effS3DateIso = pRow.redirDateIso || pRow.effDateIso;
+        const effS3Shift = pRow.redirShift || 'SHIFT 3';
+        splitInfo = {
+          s2Target: s2Target,
+          s3Target: s3Target,
+          s2Done: s2Done,
+          s3Done: s3Done,
+          s2Remain: s2Remain,
+          s3Remain: s3Remain,
+          s2Ids: s2Matches.map(function (m) { return m.id; }),
+          s3Ids: s3Matches.map(function (m) { return m.id; }),
+          s2Staff: Array.from(new Set(s2Matches.reduce(function (a, m) { return a.concat(m.staffList || []); }, []))),
+          s3Staff: Array.from(new Set(s3Matches.reduce(function (a, m) { return a.concat(m.staffList || []); }, []))),
+          s2Duty: getShiftStaffOnDate(pRow.effDateIso, 'SHIFT 2'),
+          s3Duty: getShiftStaffOnDate(effS3DateIso, effS3Shift),
+          redirDateIso: pRow.redirDateIso,
+          redirDateDisplay: pRow.redirDateIso ? isoToDmy(pRow.redirDateIso) : '',
+          redirShift: pRow.redirShift,
+          redirNote: pRow.redirNote,
+          effS3DateIso: effS3DateIso,
+          effS3DateDisplay: isoToDmy(effS3DateIso),
+          effS3Shift: effS3Shift
+        };
+      }
+
+      const redirInfo = pRow.redirDateIso ? {
+        dateIso: pRow.redirDateIso,
+        dateDisplay: isoToDmy(pRow.redirDateIso),
+        shift: pRow.redirShift || pRow.targetShift,
+        note: pRow.redirNote,
+        dutyInfo: getShiftStaffOnDate(pRow.redirDateIso, pRow.redirShift || pRow.targetShift)
+      } : null;
+
+      // Jika seluruh sisa unit dialihkan ke tanggal baru (mis. S2 sudah 1/1 dan sisa S3 dialihkan ke besok),
+      // acuan jatuh tempo mengikuti tanggal alihan tersebut
+      const dueDateIso = (pRow.redirDateIso && (!splitInfo || splitInfo.s2Remain === 0))
+        ? pRow.redirDateIso
+        : pRow.effDateIso;
+
       let status = 'UPCOMING';
       if (pRow.isManualDone || remainingCount === 0) {
         status = 'DONE';
         doneCount++;
-      } else if (pRow.effDateIso === todayIso) {
+      } else if (dueDateIso === todayIso) {
         status = 'TODAY';
         todayPendingCount++;
-      } else if (pRow.effDateIso < todayIso) {
+      } else if (dueDateIso < todayIso) {
         status = 'OVERDUE';
         overdueCount++;
       } else {
@@ -1232,6 +1340,7 @@
         rowKey: pRow.rowKey,
         dateIso: pRow.effDateIso,
         dateDisplay: pRow.effDateDisplay,
+        dueDateIso: dueDateIso,
         origDateIso: sched.dateIso,
         origDateDisplay: sched.dateDisplay,
         status: status,
@@ -1243,6 +1352,8 @@
         manualNote: pRow.manualNote,
         isNotWashed: Boolean(pRow.isNotWashed && remainingCount > 0),
         notWashedNote: pRow.notWashedNote,
+        splitInfo: splitInfo,
+        redirInfo: redirInfo,
         dutyInfo: dutyInfo,
         requiredCount: pRow.requiredCount,
         unitLabel: pRow.unitLabel,
@@ -1342,14 +1453,43 @@
     const todayDmy = isoToDmy(getTodayWitaIso());
 
     if (singleRow) {
-      const dInfo = singleRow.dutyInfo;
       let staffLines = '';
-      if (dInfo && dInfo.sameMonth && dInfo.allStaff.length) {
-        staffLines = '\n👷 *Staf Piket (' + dInfo.shift + '):*';
-        if (dInfo.acStaff.length) staffLines += '\n• PIC AC: *' + dInfo.acStaff.join(', ') + '*';
-        if (dInfo.otherStaff.length) staffLines += '\n• Tim Shift: ' + dInfo.otherStaff.join(', ');
-      } else if (singleRow.targetShift) {
-        staffLines = '\n👷 *Shift Jadwal:* ' + singleRow.targetShift;
+      if (singleRow.splitInfo) {
+        const sp = singleRow.splitInfo;
+        staffLines += '\n📊 *Pembagian Jatah Malam (22.00 - 01.00):*';
+        staffLines += '\n• SHIFT 2 (22.00-23.00): ' + (sp.s2Remain === 0 ? ('✅ ' + sp.s2Done + '/' + sp.s2Target + ' Unit Selesai') : ('❌ ' + sp.s2Done + '/' + sp.s2Target + ' Unit (kurang ' + sp.s2Remain + ')'));
+        if (sp.redirDateIso) {
+          staffLines += '\n• Sisa ' + sp.s3Target + ' Unit *DIALIHKAN ke ' + sp.effS3Shift + ' (' + sp.effS3DateDisplay + ')*: ' + (sp.s3Remain === 0 ? '✅ Selesai' : ('❌ kurang ' + sp.s3Remain + ' Unit'));
+        } else {
+          staffLines += '\n• SHIFT 3 (23.00-01.00): ' + (sp.s3Remain === 0 ? ('✅ ' + sp.s3Done + '/' + sp.s3Target + ' Unit Selesai') : ('❌ ' + sp.s3Done + '/' + sp.s3Target + ' Unit (kurang ' + sp.s3Remain + ')'));
+        }
+        if (sp.s2Remain > 0 && sp.s2Duty && sp.s2Duty.sameMonth && sp.s2Duty.allStaff.length) {
+          staffLines += '\n👷 *Staf Piket SHIFT 2 (kurang ' + sp.s2Remain + ' Unit):*';
+          if (sp.s2Duty.acStaff.length) staffLines += '\n• PIC AC: *' + sp.s2Duty.acStaff.join(', ') + '*';
+          if (sp.s2Duty.otherStaff.length) staffLines += '\n• Tim Shift: ' + sp.s2Duty.otherStaff.join(', ');
+        }
+        if (sp.s3Remain > 0 && sp.s3Duty && sp.s3Duty.sameMonth && sp.s3Duty.allStaff.length) {
+          staffLines += '\n👷 *Staf Piket ' + sp.effS3Shift + (sp.redirDateIso ? (' tgl ' + sp.effS3DateDisplay) : '') + ' (kurang ' + sp.s3Remain + ' Unit):*';
+          if (sp.s3Duty.acStaff.length) staffLines += '\n• PIC AC: *' + sp.s3Duty.acStaff.join(', ') + '*';
+          if (sp.s3Duty.otherStaff.length) staffLines += '\n• Tim Shift: ' + sp.s3Duty.otherStaff.join(', ');
+        }
+      } else if (singleRow.redirInfo && singleRow.redirInfo.dateIso) {
+        const rd = singleRow.redirInfo;
+        staffLines = '\n⇄ *Sisa ' + singleRow.remainingCount + ' Unit dialihkan ke:* ' + rd.shift + ' (' + rd.dateDisplay + ')';
+        if (rd.dutyInfo && rd.dutyInfo.sameMonth && rd.dutyInfo.allStaff.length) {
+          staffLines += '\n👷 *Staf Piket (' + rd.shift + '):*';
+          if (rd.dutyInfo.acStaff.length) staffLines += '\n• PIC AC: *' + rd.dutyInfo.acStaff.join(', ') + '*';
+          if (rd.dutyInfo.otherStaff.length) staffLines += '\n• Tim Shift: ' + rd.dutyInfo.otherStaff.join(', ');
+        }
+      } else {
+        const dInfo = singleRow.dutyInfo;
+        if (dInfo && dInfo.sameMonth && dInfo.allStaff.length) {
+          staffLines = '\n👷 *Staf Piket (' + dInfo.shift + '):*';
+          if (dInfo.acStaff.length) staffLines += '\n• PIC AC: *' + dInfo.acStaff.join(', ') + '*';
+          if (dInfo.otherStaff.length) staffLines += '\n• Tim Shift: ' + dInfo.otherStaff.join(', ');
+        } else if (singleRow.targetShift) {
+          staffLines = '\n👷 *Shift Jadwal:* ' + singleRow.targetShift;
+        }
       }
       const progressTxt = singleRow.isPartial
         ? ('BARU ' + singleRow.matchedCount + '/' + singleRow.requiredCount + ' ' + singleRow.unitLabel.toUpperCase() + ' (MASIH ADA ' + singleRow.remainingCount + ' ' + singleRow.unitLabel.toUpperCase() + ' BELUM DIINPUT)')
@@ -1372,19 +1512,43 @@
 
     function fmtShortfall(r) {
       if (r.isNotWashed) return ' — *[TIDAK DICUCI' + (r.notWashedNote ? (': ' + r.notWashedNote) : '') + ']*';
+      if (r.splitInfo) {
+        const sp = r.splitInfo;
+        const parts = [];
+        if (sp.s2Remain === 0) parts.push('S2 ✅');
+        else parts.push('S2 kurang ' + sp.s2Remain);
+        if (sp.s3Remain === 0) parts.push('S3 ✅');
+        else if (sp.redirDateIso) parts.push('sisa ' + sp.s3Remain + ' dialihkan ke ' + sp.effS3Shift + ' ' + sp.effS3DateDisplay.slice(0, 5));
+        else parts.push('S3 kurang ' + sp.s3Remain);
+        return ' — *' + r.matchedCount + '/' + r.requiredCount + ' Unit (' + parts.join(', ') + ')*';
+      }
       if (r.isPartial) return ' — *baru ' + r.matchedCount + '/' + r.requiredCount + ' (kurang ' + r.remainingCount + ' ' + r.unitLabel + ')*';
       if (r.requiredCount > 1) return ' — *(0/' + r.requiredCount + ' ' + r.unitLabel + ')*';
       return '';
     }
 
-    function fmtDutyShort(r) {
-      const d = r.dutyInfo;
+    function fmtOneDuty(d, fallbackShift) {
       if (d && d.sameMonth && d.allStaff.length) {
         const pic = d.acStaff.length ? ('PIC AC: ' + d.acStaff.join(', ')) : '';
         const team = d.otherStaff.length ? ('Tim: ' + d.otherStaff.map(function (s) { return s.replace(/\s*\([^)]*\)$/, ''); }).join(', ')) : '';
-        return ' | *' + d.shift + '* (' + [pic, team].filter(Boolean).join(' • ') + ')';
+        return '*' + d.shift + '* (' + [pic, team].filter(Boolean).join(' • ') + ')';
       }
-      return r.targetShift ? (' | *' + r.targetShift + '*') : '';
+      return fallbackShift ? ('*' + fallbackShift + '*') : '';
+    }
+
+    function fmtDutyShort(r) {
+      if (r.splitInfo) {
+        const sp = r.splitInfo;
+        const arr = [];
+        if (sp.s2Remain > 0) arr.push(fmtOneDuty(sp.s2Duty, 'SHIFT 2'));
+        if (sp.s3Remain > 0) arr.push(fmtOneDuty(sp.s3Duty, sp.effS3Shift));
+        return arr.length ? (' | ' + arr.join(' + ')) : '';
+      }
+      if (r.redirInfo && r.redirInfo.dateIso) {
+        return ' | ⇄ ' + fmtOneDuty(r.redirInfo.dutyInfo, r.redirInfo.shift);
+      }
+      const out = fmtOneDuty(r.dutyInfo, r.targetShift);
+      return out ? (' | ' + out) : '';
     }
 
     const lines = [
@@ -1701,24 +1865,74 @@
     const todayIso = getTodayWitaIso();
 
     // HANYA ambil jadwal PM FCU yang MEMANG BELUM DI-INPUT siapapun (TODAY / OVERDUE) dan BUKAN status "Tidak Dicuci".
-    // Jika tenant ditandai "Tidak Dicuci", karyawan di absen tetap terhitung normal (tidak disalahkan), sementara tenant tetap muncul di tab Belum PM.
-    const unfilledFcu = fcuSum.rows.filter(function (r) {
-      return !r.isNotWashed &&
-        (r.status === 'TODAY' || r.status === 'OVERDUE') &&
-        r.dateIso && r.dateIso <= todayIso &&
-        Number(r.dateIso.slice(0, 4)) === Number(absen.year) &&
-        Number(r.dateIso.slice(5, 7)) === Number(absen.month);
+    // Khusus jadwal Malam 22.00 dengan split Shift 2 (1 Unit) + Shift 3 (sisa Unit):
+    // hanya menagih shift yang jatahnya masih kurang (jika Shift 2 sudah 1/1 Unit, Shift 2 TIDAK ditagih lagi!).
+    const pendingAssignments = [];
+    fcuSum.rows.forEach(function (r) {
+      if (r.isNotWashed || (r.status !== 'TODAY' && r.status !== 'OVERDUE')) return;
+      if (r.splitInfo) {
+        const sp = r.splitInfo;
+        if (sp.s2Remain > 0) {
+          pendingAssignments.push({
+            row: r,
+            dateIso: r.dateIso,
+            dateDisplay: r.dateDisplay,
+            shift: 'SHIFT 2',
+            remainSuffix: ' (jatah S2: kurang ' + sp.s2Remain + '/' + sp.s2Target + ' Unit)',
+            isPartial: r.isPartial || sp.s2Done > 0
+          });
+        }
+        if (sp.s3Remain > 0) {
+          pendingAssignments.push({
+            row: r,
+            dateIso: sp.effS3DateIso,
+            dateDisplay: sp.effS3DateDisplay,
+            shift: sp.effS3Shift,
+            remainSuffix: sp.redirDateIso
+              ? (' (alihan sisa ' + sp.s3Remain + ' Unit)')
+              : (' (jatah S3: kurang ' + sp.s3Remain + '/' + sp.s3Target + ' Unit)'),
+            isPartial: r.isPartial || sp.s3Done > 0
+          });
+        }
+      } else if (r.redirInfo && r.redirInfo.dateIso) {
+        pendingAssignments.push({
+          row: r,
+          dateIso: r.redirInfo.dateIso,
+          dateDisplay: r.redirInfo.dateDisplay,
+          shift: r.redirInfo.shift || r.targetShift,
+          remainSuffix: ' (alihan sisa ' + r.remainingCount + ' ' + r.unitLabel + ')',
+          isPartial: r.isPartial
+        });
+      } else {
+        const effShifts = r.isShiftSwapped && r.targetShift ? [r.targetShift] : mapSesiJamToShifts(r.sesi, r.jam);
+        const remainSuffix = r.isPartial
+          ? (' (baru ' + r.matchedCount + '/' + r.requiredCount + ' — kurang ' + r.remainingCount + ' ' + r.unitLabel + ')')
+          : (r.requiredCount > 1 ? (' (0/' + r.requiredCount + ' ' + r.unitLabel + ')') : '');
+        effShifts.forEach(function (sh) {
+          pendingAssignments.push({
+            row: r,
+            dateIso: r.dateIso,
+            dateDisplay: r.dateDisplay,
+            shift: sh,
+            remainSuffix: remainSuffix,
+            isPartial: r.isPartial
+          });
+        });
+      }
+    });
+
+    const activeAssignments = pendingAssignments.filter(function (a) {
+      return a.dateIso && a.dateIso <= todayIso &&
+        Number(a.dateIso.slice(0, 4)) === Number(absen.year) &&
+        Number(a.dateIso.slice(5, 7)) === Number(absen.month);
     });
 
     const byStaffOnSelDate = Object.create(null);
     const hasUnfilledShiftOnSelDate = Object.create(null);
 
-    unfilledFcu.forEach(function (r) {
-      if (r.dateIso === absenSum.selectedDateIso) {
-        const effShifts = r.isShiftSwapped && r.targetShift ? [r.targetShift] : mapSesiJamToShifts(r.sesi, r.jam);
-        effShifts.forEach(function (sh) {
-          hasUnfilledShiftOnSelDate[sh] = true;
-        });
+    activeAssignments.forEach(function (a) {
+      if (a.dateIso === absenSum.selectedDateIso && a.shift) {
+        hasUnfilledShiftOnSelDate[a.shift] = true;
       }
     });
 
@@ -1726,42 +1940,37 @@
       const isAcStaff = String(m.jobdesc || '').toUpperCase() === 'AC';
       const items = [];
 
-      unfilledFcu.forEach(function (r) {
-        const dayNum = Number(r.dateIso.slice(8, 10));
+      activeAssignments.forEach(function (a) {
+        const r = a.row;
+        const dayNum = Number(a.dateIso.slice(8, 10));
         const staffShift = (m.shifts && m.shifts[String(dayNum)]) || 'OFF';
-        if (!staffShift || staffShift === 'OFF') return;
-
-        const validShifts = r.isShiftSwapped && r.targetShift ? [r.targetShift] : mapSesiJamToShifts(r.sesi, r.jam);
-        if (validShifts.indexOf(staffShift) === -1) return;
+        if (!staffShift || staffShift === 'OFF' || staffShift !== a.shift) return;
 
         // Jika karyawan SUDAH mengisi salah satu (Daily Check, PM, atau Complain) di tanggal ini,
         // tanggal tersebut sudah tercatat menginput -> tidak lagi muncul di peringatan Rekap Absen.
-        const isMissingDateForStaff = Boolean(m.missingDateIsoMap && m.missingDateIsoMap[r.dateIso]);
+        const isMissingDateForStaff = Boolean(m.missingDateIsoMap && m.missingDateIsoMap[a.dateIso]);
         if (!isMissingDateForStaff) return;
 
         // Lewati jika karyawan ditandai "Tidak Ikut Cuci" pada tanggal ini atau filter Khusus Divisi AC aktif
-        if (isStaffExemptFromFcu(r.dateIso, m.name)) return;
+        if (isStaffExemptFromFcu(a.dateIso, m.name)) return;
         if (ADMIN_STATE.fcuAcOnly && !isAcStaff) return;
 
-        const dShort = r.dateDisplay ? r.dateDisplay.slice(0, 5) : '';
+        const dShort = a.dateDisplay ? a.dateDisplay.slice(0, 5) : '';
         const shShort = staffShift.replace('SHIFT ', 'S');
-        const remainSuffix = r.isPartial
-          ? (' (baru ' + r.matchedCount + '/' + r.requiredCount + ' — kurang ' + r.remainingCount + ' ' + r.unitLabel + ')')
-          : (r.requiredCount > 1 ? (' (0/' + r.requiredCount + ' ' + r.unitLabel + ')') : '');
         items.push({
-          dateIso: r.dateIso,
+          dateIso: a.dateIso,
           dateShort: dShort,
           shiftShort: shShort,
           tenant: r.tenant,
-          remainSuffix: remainSuffix,
-          isPartial: r.isPartial,
+          remainSuffix: a.remainSuffix,
+          isPartial: a.isPartial,
           isPicAc: isAcStaff,
           globallyUnfilled: true
         });
 
-        if (r.dateIso === absenSum.selectedDateIso) {
+        if (a.dateIso === absenSum.selectedDateIso) {
           if (!byStaffOnSelDate[m.name]) byStaffOnSelDate[m.name] = [];
-          byStaffOnSelDate[m.name].push((isAcStaff ? '⭐ ' : '') + r.tenant + remainSuffix);
+          byStaffOnSelDate[m.name].push((isAcStaff ? '⭐ ' : '') + r.tenant + a.remainSuffix);
         }
       });
 
@@ -2144,47 +2353,100 @@
                 } else {
                   badge = '<span class="admin-badge ab-slate">🗓 MENDATANG' + (r.requiredCount > 1 ? (' (' + r.matchedCount + '/' + r.requiredCount + ')') : '') + '</span>';
                 }
+                function renderStaffChipsHtml(dObj, dateIsoEsc) {
+                  if (!dObj || !dObj.sameMonth) {
+                    return '<div style="font-size:10.5px;color:#94A3B8;margin-top:2px;">' + (dObj && !dObj.hasAbsen ? 'Upload Absen dulu' : 'Beda bulan absen') + '</div>';
+                  }
+                  const picHtml = dObj.acStaff.length
+                    ? ('<div style="margin-top:3px;display:flex;flex-wrap:wrap;gap:4px;align-items:center;">' +
+                        dObj.acStaff.map(function (nm) {
+                          const sNm = escHtml(nm).replace(/'/g, '&#39;');
+                          return '<span style="display:inline-flex;align-items:center;gap:3px;background:#FEF2F2;border:1px solid #FECACA;color:#B91C1C;border-radius:999px;padding:1px 7px;font-size:11px;font-weight:700;">⭐ ' + escHtml(nm) +
+                            '<button type="button" onclick="window.NipahAdmin.toggleFcuExempt(\'' + dateIsoEsc + '\',\'' + sNm + '\')" style="border:none;background:transparent;color:#B91C1C;cursor:pointer;font-weight:800;padding:0 1px;line-height:1;" title="Keluarkan dari daftar cuci tgl ini">×</button></span>';
+                        }).join('') +
+                      '</div>')
+                    : '';
+                  const teamObjs = dObj.otherStaffRaw || [];
+                  const teamHtml = teamObjs.length
+                    ? ('<div style="margin-top:3px;display:flex;flex-wrap:wrap;gap:4px;align-items:center;">' +
+                        teamObjs.map(function (obj) {
+                          const sNm = escHtml(obj.name).replace(/'/g, '&#39;');
+                          return '<span style="display:inline-flex;align-items:center;gap:3px;background:#F1F5F9;border:1px solid #CBD5E1;color:#334155;border-radius:999px;padding:1px 7px;font-size:10.5px;">' + escHtml(obj.name) +
+                            '<button type="button" onclick="window.NipahAdmin.toggleFcuExempt(\'' + dateIsoEsc + '\',\'' + sNm + '\')" style="border:none;background:transparent;color:#64748B;cursor:pointer;font-weight:800;padding:0 1px;line-height:1;" title="Tidak ikut cuci tgl ini — klik untuk sembunyikan">×</button></span>';
+                        }).join('') +
+                      '</div>')
+                    : '';
+                  const exemptHtml = (dObj.exemptStaff && dObj.exemptStaff.length)
+                    ? ('<div style="margin-top:3px;font-size:10.5px;color:#64748B;">' + dObj.exemptStaff.length + ' staf tidak ikut cuci ' +
+                        '<button type="button" onclick="window.NipahAdmin.restoreFcuExemptDate(\'' + dateIsoEsc + '\')" style="border:none;background:transparent;color:#2563EB;text-decoration:underline;cursor:pointer;font-size:10.5px;padding:0;">Kembalikan</button></div>')
+                    : '';
+                  return picHtml + teamHtml + exemptHtml;
+                }
+
                 const d = r.dutyInfo;
                 const shBg = r.targetShift === 'SHIFT 1' ? '#DBEAFE;color:#1D4ED8' : (r.targetShift === 'SHIFT 2' ? '#FEF3C7;color:#B45309' : '#EDE9FE;color:#6D28D9');
                 const shiftSelectHtml =
-                  '<select onchange="window.NipahAdmin.setFcuRowShift(\'' + rkSafe + '\',this.value)" style="padding:2px 6px;border-radius:7px;border:1px solid #CBD5E1;font-size:11px;font-weight:700;cursor:pointer;background:' + shBg + ';" title="Tukar shift pembersihan khusus tenant ini (mis. pindah ke SHIFT 2)">' +
+                  '<select onchange="window.NipahAdmin.setFcuRowShift(\'' + rkSafe + '\',this.value)" style="padding:2px 6px;border-radius:7px;border:1px solid #CBD5E1;font-size:11px;font-weight:700;cursor:pointer;background:' + (r.splitInfo ? '#F1F5F9;color:#0F172A' : shBg) + ';" title="Tukar shift pembersihan khusus tenant ini">' +
+                    (r.splitInfo || (/malam/i.test(r.sesi || '') && /^22[.:]/.test(String(r.jam || '').trim()) && r.requiredCount >= 2)
+                      ? ('<option value=""' + (!r.isShiftSwapped ? ' selected' : '') + ' style="background:#fff;color:#0F172A;">SPLIT (S2:1 + S3:' + (r.requiredCount - 1) + ')</option>')
+                      : '') +
                     ['SHIFT 1', 'SHIFT 2', 'SHIFT 3'].map(function (opt) {
-                      return '<option value="' + opt + '"' + (r.targetShift === opt ? ' selected' : '') + ' style="background:#fff;color:#0F172A;">' + opt + '</option>';
+                      return '<option value="' + opt + '"' + ((!r.splitInfo && r.targetShift === opt) ? ' selected' : '') + ' style="background:#fff;color:#0F172A;">' + opt + '</option>';
                     }).join('') +
                   '</select>' +
                   (r.isShiftSwapped ? '<span style="font-size:10px;font-weight:700;color:#7C3AED;background:#F3E8FF;padding:1px 5px;border-radius:5px;" title="Ditukar dari jadwal asli ' + escHtml(r.defaultShift) + '">⇄ Ditukar</span>' : '');
                 let dutyHtml = '';
-                if (d && d.sameMonth && (d.allStaff.length || (d.exemptStaff && d.exemptStaff.length))) {
-                  const picHtml = d.acStaff.length
-                    ? ('<div style="margin-top:4px;display:flex;flex-wrap:wrap;gap:4px;align-items:center;">' +
-                        d.acStaff.map(function (nm) {
-                          const sNm = escHtml(nm).replace(/'/g, '&#39;');
-                          return '<span style="display:inline-flex;align-items:center;gap:3px;background:#FEF2F2;border:1px solid #FECACA;color:#B91C1C;border-radius:999px;padding:1px 7px;font-size:11px;font-weight:700;">⭐ ' + escHtml(nm) +
-                            '<button type="button" onclick="window.NipahAdmin.toggleFcuExempt(\'' + dIsoSafe + '\',\'' + sNm + '\')" style="border:none;background:transparent;color:#B91C1C;cursor:pointer;font-weight:800;padding:0 1px;line-height:1;" title="Keluarkan dari daftar cuci tgl ini">×</button></span>';
-                        }).join('') +
-                      '</div>')
-                    : '';
-                  const teamObjs = d.otherStaffRaw || [];
-                  const teamHtml = teamObjs.length
-                    ? ('<div style="margin-top:4px;display:flex;flex-wrap:wrap;gap:4px;align-items:center;">' +
-                        teamObjs.map(function (obj) {
-                          const sNm = escHtml(obj.name).replace(/'/g, '&#39;');
-                          return '<span style="display:inline-flex;align-items:center;gap:3px;background:#F1F5F9;border:1px solid #CBD5E1;color:#334155;border-radius:999px;padding:1px 7px;font-size:10.5px;">' + escHtml(obj.name) +
-                            '<button type="button" onclick="window.NipahAdmin.toggleFcuExempt(\'' + dIsoSafe + '\',\'' + sNm + '\')" style="border:none;background:transparent;color:#64748B;cursor:pointer;font-weight:800;padding:0 1px;line-height:1;" title="Tidak ikut cuci tgl ini — klik untuk sembunyikan">×</button></span>';
-                        }).join('') +
-                      '</div>')
-                    : '';
-                  const exemptHtml = (d.exemptStaff && d.exemptStaff.length)
-                    ? ('<div style="margin-top:3px;font-size:10.5px;color:#64748B;">' + d.exemptStaff.length + ' staf tidak ikut cuci ' +
-                        '<button type="button" onclick="window.NipahAdmin.restoreFcuExemptDate(\'' + dIsoSafe + '\')" style="border:none;background:transparent;color:#2563EB;text-decoration:underline;cursor:pointer;font-size:10.5px;padding:0;">Kembalikan</button></div>')
-                    : '';
+                if (r.splitInfo) {
+                  const sp = r.splitInfo;
+                  const s2DoneBadge = sp.s2Remain === 0
+                    ? '<span style="background:#DCFCE7;color:#15803D;border:1px solid #86EFAC;border-radius:999px;padding:1px 6px;font-size:10px;font-weight:700;">✓ ' + sp.s2Done + '/' + sp.s2Target + ' Unit Selesai</span>'
+                    : '<span style="background:#FEE2E2;color:#B91C1C;border:1px solid #FECACA;border-radius:999px;padding:1px 6px;font-size:10px;font-weight:700;">Kurang ' + sp.s2Remain + '/' + sp.s2Target + ' Unit</span>';
+                  const s3DoneBadge = sp.s3Remain === 0
+                    ? '<span style="background:#DCFCE7;color:#15803D;border:1px solid #86EFAC;border-radius:999px;padding:1px 6px;font-size:10px;font-weight:700;">✓ ' + sp.s3Done + '/' + sp.s3Target + ' Unit Selesai</span>'
+                    : '<span style="background:#FEE2E2;color:#B91C1C;border:1px solid #FECACA;border-radius:999px;padding:1px 6px;font-size:10px;font-weight:700;">Kurang ' + sp.s3Remain + '/' + sp.s3Target + ' Unit</span>';
+                  const s3DateEsc = escHtml(sp.effS3DateIso || '');
+                  dutyHtml =
+                    '<div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:5px;">' + shiftSelectHtml + '</div>' +
+                    '<div style="padding:5px 7px;border-radius:8px;background:' + (sp.s2Remain === 0 ? '#F0FDF4' : '#FFFBEB') + ';border:1px solid ' + (sp.s2Remain === 0 ? '#BBF7D0' : '#FDE68A') + ';margin-bottom:5px;">' +
+                      '<div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">' +
+                        '<span style="font-size:10.5px;font-weight:800;color:#B45309;">SHIFT 2 (1 Unit)</span>' + s2DoneBadge +
+                        (sp.s2Remain > 0 ? '<button type="button" onclick="window.NipahAdmin.jumpToEditShift(\'' + dIsoSafe + '\')" style="border:1px solid #CBD5E1;background:#fff;color:#334155;border-radius:6px;padding:0px 5px;font-size:10px;cursor:pointer;">✏️ Absen</button>' : '') +
+                      '</div>' +
+                      (sp.s2Remain === 0
+                        ? ('<div style="font-size:10.5px;color:#15803D;margin-top:2px;">Sudah dicuci' + (sp.s2Staff.length ? (': ' + escHtml(sp.s2Staff.join(', '))) : '') + '</div>')
+                        : renderStaffChipsHtml(sp.s2Duty, dIsoSafe)) +
+                    '</div>' +
+                    '<div style="padding:5px 7px;border-radius:8px;background:' + (sp.s3Remain === 0 ? '#F0FDF4' : (sp.redirDateIso ? '#F5F3FF' : '#FEF2F2')) + ';border:1px solid ' + (sp.s3Remain === 0 ? '#BBF7D0' : (sp.redirDateIso ? '#DDD6FE' : '#FECACA')) + ';">' +
+                      '<div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">' +
+                        (sp.redirDateIso
+                          ? ('<span style="font-size:10.5px;font-weight:800;color:#6D28D9;">⇄ ALIHAN: ' + escHtml(sp.effS3Shift) + ' (' + escHtml(sp.effS3DateDisplay.slice(0, 5)) + ')</span>')
+                          : ('<span style="font-size:10.5px;font-weight:800;color:#6D28D9;">SHIFT 3 (' + sp.s3Target + ' Unit)</span>')) +
+                        s3DoneBadge +
+                        (sp.s3Remain > 0 ? '<button type="button" onclick="window.NipahAdmin.jumpToEditShift(\'' + s3DateEsc + '\')" style="border:1px solid #CBD5E1;background:#fff;color:#334155;border-radius:6px;padding:0px 5px;font-size:10px;cursor:pointer;">✏️ Absen</button>' : '') +
+                        (sp.redirDateIso ? '<button type="button" onclick="window.NipahAdmin.clearFcuRedirect(\'' + rkSafe + '\')" style="border:1px solid #C4B5FD;background:#fff;color:#6D28D9;border-radius:6px;padding:0px 5px;font-size:10px;cursor:pointer;" title="Batalkan pengalihan sisa unit">↩ Batal</button>' : '') +
+                      '</div>' +
+                      (sp.s3Remain === 0
+                        ? ('<div style="font-size:10.5px;color:#15803D;margin-top:2px;">Sudah dicuci' + (sp.s3Staff.length ? (': ' + escHtml(sp.s3Staff.join(', '))) : '') + '</div>')
+                        : renderStaffChipsHtml(sp.s3Duty, s3DateEsc)) +
+                    '</div>';
+                } else if (d && d.sameMonth && (d.allStaff.length || (d.exemptStaff && d.exemptStaff.length))) {
                   dutyHtml = '<div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">' + shiftSelectHtml +
                     '<button type="button" onclick="window.NipahAdmin.jumpToEditShift(\'' + dIsoSafe + '\')" style="border:1px solid #CBD5E1;background:#fff;color:#334155;border-radius:6px;padding:1px 6px;font-size:10px;cursor:pointer;" title="Ubah jadwal absen karyawan tanggal ini">✏️ Absen</button></div>' +
-                    picHtml + teamHtml + exemptHtml;
-                } else if (d && !d.hasAbsen) {
-                  dutyHtml = '<div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">' + shiftSelectHtml + '</div><div style="font-size:10.5px;color:#94A3B8;margin-top:2px;">Upload Absen dulu</div>';
+                    renderStaffChipsHtml(d, dIsoSafe);
                 } else {
-                  dutyHtml = '<div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">' + shiftSelectHtml + '</div><div style="font-size:10.5px;color:#94A3B8;margin-top:2px;">Beda bulan absen</div>';
+                  dutyHtml = '<div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">' + shiftSelectHtml + '</div>' +
+                    '<div style="font-size:10.5px;color:#94A3B8;margin-top:2px;">' + (d && !d.hasAbsen ? 'Upload Absen dulu' : 'Beda bulan absen') + '</div>';
+                }
+                if (!r.splitInfo && r.redirInfo && r.redirInfo.dateIso && r.remainingCount > 0) {
+                  const rd = r.redirInfo;
+                  const rdDateEsc = escHtml(rd.dateIso);
+                  dutyHtml += '<div style="margin-top:5px;padding:5px 7px;border-radius:8px;background:#F5F3FF;border:1px solid #DDD6FE;">' +
+                    '<div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">' +
+                      '<span style="font-size:10.5px;font-weight:800;color:#6D28D9;">⇄ Sisa ' + r.remainingCount + ' Unit → ' + escHtml(rd.shift) + ' (' + escHtml(rd.dateDisplay.slice(0, 5)) + ')</span>' +
+                      '<button type="button" onclick="window.NipahAdmin.clearFcuRedirect(\'' + rkSafe + '\')" style="border:1px solid #C4B5FD;background:#fff;color:#6D28D9;border-radius:6px;padding:0px 5px;font-size:10px;cursor:pointer;">↩ Batal</button>' +
+                    '</div>' +
+                    renderStaffChipsHtml(rd.dutyInfo, rdDateEsc) +
+                  '</div>';
                 }
                 let matchTxt = '';
                 if (r.matchedCount > 0) {
@@ -2193,7 +2455,16 @@
                   if (r.isManualDone) {
                     matchTxt += '<div style="margin-top:3px;font-size:11px;font-weight:700;color:#15803D;">✓ Ditandai selesai' + (r.manualNote ? (': ' + escHtml(r.manualNote)) : '') + '</div>';
                   } else if (r.remainingCount > 0) {
-                    matchTxt += '<div style="margin-top:4px;font-size:11px;font-weight:700;color:#B91C1C;">⚠️ Baru ' + r.matchedCount + '/' + r.requiredCount + ' ' + escHtml(r.unitLabel) + ' — masih ada ' + r.remainingCount + ' ' + escHtml(r.unitLabel) + ' belum diinput</div>';
+                    if (r.splitInfo) {
+                      const sp = r.splitInfo;
+                      const s2Txt = sp.s2Remain === 0 ? '✓ S2: 1/1 Unit' : ('⚠️ S2 kurang ' + sp.s2Remain);
+                      const s3Txt = sp.s3Remain === 0 ? ('✓ S3: ' + sp.s3Target + '/' + sp.s3Target)
+                        : (sp.redirDateIso ? ('⇄ Sisa ' + sp.s3Remain + ' Unit → ' + escHtml(sp.effS3Shift) + ' (' + escHtml(sp.effS3DateDisplay) + ')')
+                          : ('⚠️ S3 kurang ' + sp.s3Remain + '/' + sp.s3Target + ' Unit'));
+                      matchTxt += '<div style="margin-top:4px;font-size:11px;font-weight:700;color:#B91C1C;">' + s2Txt + ' • ' + s3Txt + '</div>';
+                    } else {
+                      matchTxt += '<div style="margin-top:4px;font-size:11px;font-weight:700;color:#B91C1C;">⚠️ Baru ' + r.matchedCount + '/' + r.requiredCount + ' ' + escHtml(r.unitLabel) + ' — masih ada ' + r.remainingCount + ' ' + escHtml(r.unitLabel) + ' belum diinput</div>';
+                    }
                   } else if (r.requiredCount > 1) {
                     matchTxt += '<div style="margin-top:3px;font-size:11px;font-weight:700;color:#15803D;">✓ Lengkap ' + r.matchedCount + '/' + r.requiredCount + ' ' + escHtml(r.unitLabel) + '</div>';
                   }
@@ -2204,6 +2475,12 @@
                 } else {
                   matchTxt = '<span style="color:#94A3B8;">Belum ada input PM AC' + (r.requiredCount > 1 ? (' (0/' + r.requiredCount + ' ' + escHtml(r.unitLabel) + ')') : '') + '</span>';
                 }
+                if (r.redirInfo && r.redirInfo.dateIso && r.remainingCount > 0 && !r.splitInfo) {
+                  matchTxt += '<div style="margin-top:3px;font-size:10.5px;font-weight:700;color:#6D28D9;">⇄ Sisa ' + r.remainingCount + ' Unit dialihkan ke ' + escHtml(r.redirInfo.shift) + ' (' + escHtml(r.redirInfo.dateDisplay) + ')</div>';
+                }
+                const alihBtnHtml = (!r.isManualDone && !r.isNotWashed && r.requiredCount > 1 && r.remainingCount > 0)
+                  ? ('<button type="button" class="btn-outline admin-btn-sm" style="color:#6D28D9;border-color:#C4B5FD;background:#F5F3FF;" onclick="window.NipahAdmin.redirectFcuRemaining(\'' + rkSafe + '\',\'' + tenantSafe + '\',' + r.remainingCount + ',\'' + dIsoSafe + '\')" title="Alihkan sisa ' + r.remainingCount + ' unit ke tanggal &amp; shift lain">⇄ Alihkan Sisa (' + r.remainingCount + ')</button>')
+                  : '';
                 let btn = '<span style="color:#94A3B8;font-size:11px;">-</span>';
                 if (r.isManualDone) {
                   btn = '<button type="button" class="btn-outline admin-btn-sm" onclick="window.NipahAdmin.unmarkFcuRowDone(\'' + rkSafe + '\')" title="Batalkan tanda selesai manual">↩ Batal</button>';
@@ -2214,9 +2491,15 @@
                   '</div>';
                 } else if (r.status === 'TODAY' || r.status === 'OVERDUE') {
                   btn = '<div style="display:flex;gap:4px;flex-wrap:wrap;">' +
+                    alihBtnHtml +
                     '<button type="button" class="btn-outline admin-btn-sm" style="color:#15803D;border-color:#86EFAC;background:#F0FDF4;" onclick="window.NipahAdmin.markFcuRowDone(\'' + rkSafe + '\',\'' + tenantSafe + '\',\'' + escHtml(r.targetShift) + '\')" title="Tandai tenant ini sudah diselesaikan">✅ Selesai</button>' +
                     '<button type="button" class="btn-outline admin-btn-sm" style="color:#92400E;border-color:#FCD34D;background:#FFFBEB;" onclick="window.NipahAdmin.markFcuRowNotWashed(\'' + rkSafe + '\',\'' + tenantSafe + '\')" title="Tandai tenant tidak dicuci (tetap muncul di Belum PM, tidak membebani absen karyawan)">🚫 Tdk Dicuci</button>' +
                     '<button type="button" class="admin-btn-wa admin-btn-sm" onclick="window.NipahAdmin.sendFcuWaSingle(' + r.no + ')">📱 WA</button>' +
+                  '</div>';
+                } else if (r.redirInfo && r.redirInfo.dateIso) {
+                  btn = '<div style="display:flex;gap:4px;flex-wrap:wrap;">' +
+                    '<button type="button" class="btn-outline admin-btn-sm" style="color:#6D28D9;border-color:#C4B5FD;background:#F5F3FF;" onclick="window.NipahAdmin.clearFcuRedirect(\'' + rkSafe + '\')">↩ Batal Alihan</button>' +
+                    '<button type="button" class="btn-outline admin-btn-sm" style="color:#15803D;border-color:#86EFAC;background:#F0FDF4;" onclick="window.NipahAdmin.markFcuRowDone(\'' + rkSafe + '\',\'' + tenantSafe + '\',\'' + escHtml(r.redirInfo.shift) + '\')">✅ Selesai</button>' +
                   '</div>';
                 }
                 const dateCellHtml =
@@ -2646,14 +2929,78 @@
         : 'Target input PM FCU diubah ke JUMLAH UNIT (1/2/3 Unit = 1/2/3x input).');
     },
     setFcuRowShift: function (rowKey, newShift) {
-      if (!rowKey || !newShift) return;
+      if (!rowKey) return;
       if (!ADMIN_STATE.fcuOverrides) ADMIN_STATE.fcuOverrides = {};
       const cur = Object.assign({}, ADMIN_STATE.fcuOverrides[rowKey] || {});
-      cur.shift = String(newShift).trim().toUpperCase();
+      const norm = String(newShift || '').trim().toUpperCase();
+      if (!norm) {
+        delete cur.shift;
+        if (Object.keys(cur).length === 0) delete ADMIN_STATE.fcuOverrides[rowKey];
+        else ADMIN_STATE.fcuOverrides[rowKey] = cur;
+        saveFcuOverrides();
+        refreshAdminViews(true);
+        showAdminToast('Mode pembagian shift dikembalikan ke SPLIT (Shift 2 + Shift 3).');
+        return;
+      }
+      cur.shift = norm;
       ADMIN_STATE.fcuOverrides[rowKey] = cur;
       saveFcuOverrides();
       refreshAdminViews(true);
       showAdminToast('Shift jadwal FCU berhasil ditukar ke ' + cur.shift + ' (staf piket & WA otomatis menyesuaikan).');
+    },
+    redirectFcuRemaining: function (rowKey, tenantName, remainCnt, baseDateIso) {
+      if (!rowKey) return;
+      let defaultIso = getTodayWitaIso();
+      if (baseDateIso && /^\d{4}-\d{2}-\d{2}$/.test(baseDateIso)) {
+        const dt = new Date(Number(baseDateIso.slice(0, 4)), Number(baseDateIso.slice(5, 7)) - 1, Number(baseDateIso.slice(8, 10)) + 1);
+        defaultIso = dt.getFullYear() + '-' + pad2(dt.getMonth() + 1) + '-' + pad2(dt.getDate());
+      }
+      const enteredDate = window.prompt(
+        'Alihkan sisa ' + remainCnt + ' Unit FCU "' + (tenantName || '') + '" ke tanggal baru?\nMasukkan tanggal tujuan (DD/MM/YYYY, mis. ' + isoToDmy(defaultIso) + '):',
+        isoToDmy(defaultIso)
+      );
+      if (enteredDate === null) return;
+      const iso = parseDateCellToIso(enteredDate.trim());
+      if (!iso) {
+        showAdminToast('Format tanggal tidak valid. Gunakan DD/MM/YYYY.', true);
+        return;
+      }
+      const enteredShift = window.prompt(
+        'Pilih shift tujuan untuk sisa ' + remainCnt + ' Unit pada ' + isoToDmy(iso) + '\nKetik: 1 (SHIFT 1), 2 (SHIFT 2), atau 3 (SHIFT 3):',
+        '3'
+      );
+      if (enteredShift === null) return;
+      const sRaw = enteredShift.trim().toUpperCase();
+      let targetSh = '';
+      if (sRaw === '1' || sRaw === 'S1' || sRaw === 'SHIFT 1') targetSh = 'SHIFT 1';
+      else if (sRaw === '2' || sRaw === 'S2' || sRaw === 'SHIFT 2') targetSh = 'SHIFT 2';
+      else if (sRaw === '3' || sRaw === 'S3' || sRaw === 'SHIFT 3') targetSh = 'SHIFT 3';
+      if (!targetSh) {
+        showAdminToast('Shift tidak valid. Ketik 1, 2, atau 3.', true);
+        return;
+      }
+      if (!ADMIN_STATE.fcuOverrides) ADMIN_STATE.fcuOverrides = {};
+      const cur = Object.assign({}, ADMIN_STATE.fcuOverrides[rowKey] || {});
+      cur.redirDateIso = iso;
+      cur.redirShift = targetSh;
+      delete cur.notWashed;
+      delete cur.notWashedNote;
+      ADMIN_STATE.fcuOverrides[rowKey] = cur;
+      saveFcuOverrides();
+      refreshAdminViews(true);
+      showAdminToast('Sisa ' + remainCnt + ' Unit ' + (tenantName || '') + ' dialihkan ke ' + targetSh + ' (' + isoToDmy(iso) + '). Inputan AppSheet pada tanggal tersebut otomatis terdeteksi!');
+    },
+    clearFcuRedirect: function (rowKey) {
+      if (!rowKey || !ADMIN_STATE.fcuOverrides || !ADMIN_STATE.fcuOverrides[rowKey]) return;
+      const cur = Object.assign({}, ADMIN_STATE.fcuOverrides[rowKey]);
+      delete cur.redirDateIso;
+      delete cur.redirShift;
+      delete cur.redirNote;
+      if (Object.keys(cur).length === 0) delete ADMIN_STATE.fcuOverrides[rowKey];
+      else ADMIN_STATE.fcuOverrides[rowKey] = cur;
+      saveFcuOverrides();
+      refreshAdminViews(true);
+      showAdminToast('Pengalihan sisa unit dibatalkan.');
     },
     editFcuRowDate: function (rowKey, currentIso, tenantName) {
       if (!rowKey) return;

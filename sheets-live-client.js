@@ -366,19 +366,91 @@
     return -1;
   }
 
-  async function fetchTabCsv(tab, sheetId) {
-    const targetId = sheetId || SPREADSHEET_ID;
-    const url = 'https://docs.google.com/spreadsheets/d/' + targetId + '/gviz/tq?tqx=out:csv&headers=1&gid=' + tab.gid + '&_=' + Date.now();
-    try {
-      const res = await fetch(url, { cache: 'no-store' });
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      const text = await res.text();
-      const rows = parseCsv(text);
-      if (!rows.length) return { tab: tab, headers: [], rows: [] };
-      return { tab: tab, headers: rows[0].map(function (h) { return String(h || '').trim(); }), rows: rows.slice(1) };
-    } catch (err) {
-      return { tab: tab, headers: [], rows: [], error: err && err.message ? err.message : String(err) };
+  let _gvizSeq = 0;
+
+  function formatGvizCell(cell) {
+    if (!cell) return '';
+    if (cell.f !== undefined && cell.f !== null && String(cell.f) !== '') {
+      return String(cell.f);
     }
+    const v = cell.v;
+    if (v === null || v === undefined) return '';
+    if (typeof v === 'string') {
+      const dm = v.match(/^Date\((\d+),(\d+),(\d+)(?:,(\d+),(\d+),(\d+))?\)$/);
+      if (dm) {
+        const y = Number(dm[1]), m = Number(dm[2]) + 1, d = Number(dm[3]);
+        const hh = Number(dm[4] || 0), mm = Number(dm[5] || 0), ss = Number(dm[6] || 0);
+        if (y === 1899) return pad2(hh) + ':' + pad2(mm) + ':' + pad2(ss);
+        return pad2(d) + '/' + pad2(m) + '/' + y;
+      }
+      return v;
+    }
+    return String(v);
+  }
+
+  function fetchTabCsv(tab, sheetId) {
+    // Menggunakan jalur JSONP <script> (tqx=out:json) alih-alih out:csv agar browser / IDM
+    // TIDAK pernah men-download file "data.csv" ke folder Downloads!
+    const targetId = sheetId || SPREADSHEET_ID;
+    return new Promise(function (resolve) {
+      const cbName = '__nipahGvizCb_' + (++_gvizSeq) + '_' + Math.floor(Math.random() * 1e6);
+      const url = 'https://docs.google.com/spreadsheets/d/' + targetId +
+        '/gviz/tq?tqx=out:json;responseHandler:' + cbName +
+        '&headers=1&gid=' + tab.gid + '&_=' + Date.now();
+      let settled = false;
+      const script = document.createElement('script');
+      script.async = true;
+
+      function cleanup() {
+        try { delete global[cbName]; } catch (e) { global[cbName] = undefined; }
+        if (script.parentNode) script.parentNode.removeChild(script);
+      }
+
+      const timer = setTimeout(function () {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve({ tab: tab, headers: [], rows: [], error: 'Timeout memuat tab ' + tab.name });
+      }, 18000);
+
+      global[cbName] = function (resp) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        cleanup();
+        try {
+          if (!resp || !resp.table || !Array.isArray(resp.table.cols)) {
+            resolve({ tab: tab, headers: [], rows: [] });
+            return;
+          }
+          const cols = resp.table.cols;
+          const headers = cols.map(function (c) { return String((c && c.label) || '').trim(); });
+          const rawRows = Array.isArray(resp.table.rows) ? resp.table.rows : [];
+          const rows = rawRows.map(function (r) {
+            const cells = (r && Array.isArray(r.c)) ? r.c : [];
+            const out = new Array(cols.length);
+            for (let i = 0; i < cols.length; i++) {
+              out[i] = formatGvizCell(cells[i]);
+            }
+            return out;
+          });
+          resolve({ tab: tab, headers: headers, rows: rows });
+        } catch (err) {
+          resolve({ tab: tab, headers: [], rows: [], error: err && err.message ? err.message : String(err) });
+        }
+      };
+
+      script.onerror = function () {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        cleanup();
+        resolve({ tab: tab, headers: [], rows: [], error: 'Gagal memuat tab ' + tab.name });
+      };
+
+      script.src = url;
+      (document.head || document.documentElement).appendChild(script);
+    });
   }
 
   async function fetchLiveDashboardDirect() {
