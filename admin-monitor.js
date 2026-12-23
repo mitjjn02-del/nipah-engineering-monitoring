@@ -906,6 +906,22 @@
       });
     });
 
+    // Hitung juga inputan LOG CHILLER & LOG GENSET berdasarkan kolom PIC / Operator / Nama Staff
+    [raw.logChiller, raw.logGenset].forEach(function (logTab) {
+      if (!logTab || !logTab.headers || !logTab.rows) return;
+      const cPic = logTab.headers.findIndex(function (h) {
+        const low = String(h || '').trim().toLowerCase();
+        return low === 'pic' || low.indexOf('operator') !== -1 || low.indexOf('staff') !== -1 || low.indexOf('staf') !== -1 || low.indexOf('nama') !== -1;
+      });
+      if (cPic === -1) return;
+      logTab.rows.forEach(function (r) {
+        const picRaw = (r.cells && r.cells[cPic]) ? String(r.cells[cPic]).trim() : '';
+        if (!picRaw) return;
+        const staffList = picRaw.split(/[,;/\n]+/).map(function (x) { return x.trim(); }).filter(Boolean);
+        addEntry(r.dateIso, staffList, 'DC', r.id);
+      });
+    });
+
     return idx;
   }
 
