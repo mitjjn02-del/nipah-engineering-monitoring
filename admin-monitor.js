@@ -577,6 +577,8 @@
               const upTok = tok.toUpperCase();
               if (upTok === '1' || upTok === '2' || upTok === '3') {
                 shifts[String(bestDay)] = 'SHIFT ' + upTok;
+              } else if (upTok === 'SAKIT' || upTok === 'S') {
+                shifts[String(bestDay)] = 'SAKIT';
               } else if (upTok === '0' || upTok === 'OFF' || upTok === 'L' || upTok === 'CUTI') {
                 shifts[String(bestDay)] = 'OFF';
               }
@@ -671,6 +673,8 @@
           } else if (v === 'HADIR' || v === 'MASUK' || v === 'H' || v === 'P' || v === 'M') {
             shifts[String(day)] = 'HADIR';
             hasAny = true;
+          } else if (v === 'SAKIT' || v === 'S') {
+            shifts[String(day)] = 'SAKIT';
           } else if (v === '0' || v === 'OFF' || v === 'CUTI' || v === 'LIBUR' || v === 'L') {
             shifts[String(day)] = 'OFF';
           }
@@ -936,13 +940,17 @@
       return jb !== 'SPV' && jb !== 'PKL';
     });
 
+    const isNonWorkingShift = function (sh) {
+      return !sh || sh === 'OFF' || sh === 'SAKIT';
+    };
+
     // 1. Evaluasi tanggal terpilih (dailyRows)
     const dailyRows = [];
     let scheduledTodayCount = 0, filledCount = 0, missingCount = 0;
 
     filteredStaff.forEach(function (st) {
       const sh = sameMonthAsAbsen ? (st.shifts[String(selDay)] || 'OFF') : 'OFF';
-      const isWorking = sh && sh !== 'OFF';
+      const isWorking = !isNonWorkingShift(sh);
       const act = findStaffActivityOnDate(actIdx[selIso], st.name);
       const hasFilled = Boolean(act && act.total > 0);
       if (isWorking) {
@@ -960,9 +968,12 @@
       });
     });
 
-    // Urutkan: BELUM ISI paling atas -> SUDAH ISI -> OFF
+    // Urutkan: BELUM ISI paling atas -> SUDAH ISI -> SAKIT -> OFF
     dailyRows.sort(function (a, b) {
-      const rank = function (x) { return x.isWorking ? (x.filled ? 1 : 0) : 2; };
+      const rank = function (x) {
+        if (x.isWorking) return x.filled ? 1 : 0;
+        return x.shift === 'SAKIT' ? 2 : 3;
+      };
       if (rank(a) !== rank(b)) return rank(a) - rank(b);
       return a.name.localeCompare(b.name);
     });
@@ -977,12 +988,13 @@
         : 0);
 
     const monthlySummary = filteredStaff.map(function (st) {
-      let workDays = 0, filledDays = 0;
+      let workDays = 0, filledDays = 0, sakitDays = 0;
       const missingDates = [];
       const missingDateIsoMap = {};
       for (let d = 1; d <= maxDayToCheck; d++) {
         const sh = st.shifts[String(d)] || 'OFF';
-        if (!sh || sh === 'OFF') continue;
+        if (sh === 'SAKIT') { sakitDays++; continue; }
+        if (isNonWorkingShift(sh)) continue;
         workDays++;
         const dIso = absen.year + '-' + pad2(absen.month) + '-' + pad2(d);
         const act = findStaffActivityOnDate(actIdx[dIso], st.name);
@@ -997,6 +1009,7 @@
         jobdesc: st.jobdesc || '-',
         workDays: workDays,
         filledDays: filledDays,
+        sakitDays: sakitDays,
         missingCount: missingDates.length,
         missingDates: missingDates,
         missingDateIsoMap: missingDateIsoMap,
@@ -1014,7 +1027,7 @@
     if (Number(todayIso.slice(5, 7)) === Number(absen.month) && Number(todayIso.slice(0, 4)) === Number(absen.year)) {
       filteredStaff.forEach(function (st) {
         const sh = st.shifts[String(todayDay)] || 'OFF';
-        if (!sh || sh === 'OFF') return;
+        if (isNonWorkingShift(sh)) return;
         const act = findStaffActivityOnDate(actIdx[todayIso], st.name);
         if (!act || act.total === 0) todayMissingList.push({ name: st.name, shift: sh, jobdesc: st.jobdesc });
       });
@@ -2187,11 +2200,13 @@
           '<tbody>' +
             sum.dailyRows.map(function (r, idx) {
               const cls = (r.isWorking && !r.filled) ? 'row-miss' : '';
-              const badge = !r.isWorking
-                ? '<span class="admin-badge ab-slate">OFF / LIBUR</span>'
-                : (r.filled
-                  ? '<span class="admin-badge ab-green">✅ SUDAH ISI</span>'
-                  : '<span class="admin-badge ab-red">❌ BELUM ISI</span>');
+              const badge = r.shift === 'SAKIT'
+                ? '<span class="admin-badge" style="background:#FFE4E6;color:#BE123C;">🤒 SAKIT</span>'
+                : (!r.isWorking
+                  ? '<span class="admin-badge ab-slate">OFF / LIBUR</span>'
+                  : (r.filled
+                    ? '<span class="admin-badge ab-green">✅ SUDAH ISI</span>'
+                    : '<span class="admin-badge ab-red">❌ BELUM ISI</span>'));
               const inputDetail = r.act.total > 0
                 ? ('<strong>' + r.act.total + '</strong> (DC: ' + r.act.dc + ' • PM: ' + r.act.pm + ' • Comp: ' + r.act.comp + ')')
                 : '<span style="color:#94A3B8;">0 input</span>';
@@ -2212,11 +2227,15 @@
               const actionBtn = (r.isWorking && (!r.filled || (r.missingFcuToday && r.missingFcuToday.length)))
                 ? '<button type="button" class="admin-btn-wa admin-btn-sm" onclick="window.NipahAdmin.sendAbsenWaSingle(' + idx + ')">📱 Ingatkan WA</button>'
                 : '<span style="color:#94A3B8;font-size:11px;">-</span>';
-              const shiftBg = r.shift === 'SHIFT 1' ? '#DBEAFE;color:#1D4ED8' : (r.shift === 'SHIFT 2' ? '#FEF3C7;color:#B45309' : (r.shift === 'SHIFT 3' ? '#EDE9FE;color:#6D28D9' : '#E2E8F0;color:#475569'));
+              const shiftBg = r.shift === 'SHIFT 1' ? '#DBEAFE;color:#1D4ED8'
+                : (r.shift === 'SHIFT 2' ? '#FEF3C7;color:#B45309'
+                  : (r.shift === 'SHIFT 3' ? '#EDE9FE;color:#6D28D9'
+                    : (r.shift === 'SAKIT' ? '#FFE4E6;color:#BE123C' : '#E2E8F0;color:#475569')));
               const shiftCtrl = sum.sameMonthAsAbsen
                 ? ('<select onchange="window.NipahAdmin.updateStaffShift(\'' + safeStaffAttr + '\',this.value)" style="padding:4px 8px;border-radius:8px;border:1px solid #CBD5E1;font-size:11.5px;font-weight:700;cursor:pointer;background:' + shiftBg + ';">' +
-                    ['SHIFT 1', 'SHIFT 2', 'SHIFT 3', 'OFF'].map(function (opt) {
-                      return '<option value="' + opt + '"' + (r.shift === opt ? ' selected' : '') + ' style="background:#fff;color:#0F172A;">' + (opt === 'OFF' ? 'OFF / LIBUR' : opt) + '</option>';
+                    ['SHIFT 1', 'SHIFT 2', 'SHIFT 3', 'SAKIT', 'OFF'].map(function (opt) {
+                      const optLbl = opt === 'OFF' ? 'OFF / LIBUR' : (opt === 'SAKIT' ? '🤒 SAKIT' : opt);
+                      return '<option value="' + opt + '"' + (r.shift === opt ? ' selected' : '') + ' style="background:#fff;color:#0F172A;">' + optLbl + '</option>';
                     }).join('') +
                   '</select>')
                 : ('<span class="admin-badge ' + (r.isWorking ? 'ab-blue' : 'ab-slate') + '">' + escHtml(r.shift) + '</span>');
@@ -2249,7 +2268,7 @@
               return '<tr class="' + cls + '">' +
                 '<td><strong>' + escHtml(m.name) + '</strong></td>' +
                 '<td>' + escHtml(m.jobdesc) + '</td>' +
-                '<td>' + m.workDays + '</td>' +
+                '<td>' + m.workDays + (m.sakitDays > 0 ? '<div style="font-size:10px;color:#BE123C;font-weight:600;margin-top:2px;">🤒 ' + m.sakitDays + ' sakit</div>' : '') + '</td>' +
                 '<td><strong style="color:#15803D;">' + m.filledDays + '</strong></td>' +
                 '<td><span class="admin-badge ' + (m.missingCount > 0 ? 'ab-red' : 'ab-green') + '">' + m.missingCount + ' hari</span></td>' +
                 '<td style="font-size:11.5px;color:#475569;max-width:260px;">' + (m.missingDates.length ? escHtml(m.missingDates.join(', ')) : '<span style="color:#15803D;">Lengkap 100%</span>') + '</td>' +
