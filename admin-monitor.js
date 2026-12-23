@@ -2950,7 +2950,7 @@
               '<span class="admin-pill-lock">📷 INPUT LOGSHEET CHILLER VIA FOTO</span>' +
               '<span id="lcGeminiStatusBadge"></span>' +
             '</div>' +
-            '<div style="font-size:12px;color:#475569;margin-top:4px;">Cukup pilih <strong>Operator, Tanggal, Chiller 1/2/3</strong> lalu unggah foto layar panel Chiller (York OptiView / HMI) — 31 kolom otomatis terisi &amp; langsung tersimpan ke Spreadsheet + AppSheet <strong>CHILLER</strong>!</div>' +
+            '<div style="font-size:12px;color:#475569;margin-top:4px;">Cukup pilih <strong>Operator</strong> &amp; <strong>Nomor Chiller (1/2/3)</strong> lalu unggah foto layar panel Chiller — <strong>Tanggal, Jam, dan 31 parameter</strong> otomatis terbaca dari foto &amp; langsung tersimpan ke Spreadsheet + AppSheet <strong>CHILLER</strong>!</div>' +
           '</div>' +
           '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
             '<button type="button" class="btn-outline" style="padding:6px 10px;font-size:11.5px;" onclick="window.NipahAdmin.configureGeminiApiKey()" title="Atur API Key gratis Google AI Studio (tersimpan aman di Apps Script, bukan di browser)">🔑 Atur API Key AI (Gratis)</button>' +
@@ -2963,21 +2963,21 @@
             '<input id="lcOpInput" list="lcStaffList" placeholder="Pilih / ketik nama operator" style="width:100%;padding:7px 9px;border:1px solid #93C5FD;border-radius:8px;font-size:12.5px;background:#fff;" />' +
           '</div>' +
           '<div>' +
-            '<label style="display:block;font-size:11px;font-weight:800;color:#1E3A8A;margin-bottom:4px;">2. TANGGAL *</label>' +
-            '<input id="lcDateInput" type="date" value="' + todayIso + '" style="width:100%;padding:7px 9px;border:1px solid #93C5FD;border-radius:8px;font-size:12.5px;background:#fff;" />' +
-          '</div>' +
-          '<div>' +
-            '<label style="display:block;font-size:11px;font-weight:800;color:#1E3A8A;margin-bottom:4px;">JAM (WITA)</label>' +
-            '<input id="lcJamInput" type="text" value="' + nowTime + '" placeholder="HH:mm:ss" style="width:100%;padding:7px 9px;border:1px solid #93C5FD;border-radius:8px;font-size:12.5px;background:#fff;" />' +
-          '</div>' +
-          '<div>' +
-            '<label style="display:block;font-size:11px;font-weight:800;color:#1E3A8A;margin-bottom:4px;">3. NOMOR CHILLER *</label>' +
+            '<label style="display:block;font-size:11px;font-weight:800;color:#1E3A8A;margin-bottom:4px;">2. NOMOR CHILLER *</label>' +
             '<div id="lcChillerBtns" style="display:flex;gap:6px;">' +
               ['CHILLER 1', 'CHILLER 2', 'CHILLER 3'].map(function (ch) {
                 const act = CHILLER_FORM_STATE.chillerNo === ch;
                 return '<button type="button" data-ch="' + ch + '" onclick="window.NipahAdmin.selectChillerNo(\'' + ch + '\')" style="flex:1;padding:7px 6px;border-radius:8px;font-size:11.5px;font-weight:800;cursor:pointer;border:1.5px solid ' + (act ? '#2563EB' : '#CBD5E1') + ';background:' + (act ? '#2563EB' : '#fff') + ';color:' + (act ? '#fff' : '#334155') + ';">' + ch.replace('CHILLER ', 'CH ') + '</button>';
               }).join('') +
             '</div>' +
+          '</div>' +
+          '<div>' +
+            '<label style="display:block;font-size:11px;font-weight:800;color:#475569;margin-bottom:4px;">TANGGAL <span style="font-weight:600;color:#7C3AED;">(Otomatis dari Foto)</span></label>' +
+            '<input id="lcDateInput" type="date" value="' + todayIso + '" style="width:100%;padding:7px 9px;border:1px solid #CBD5E1;border-radius:8px;font-size:12.5px;background:#fff;" />' +
+          '</div>' +
+          '<div>' +
+            '<label style="display:block;font-size:11px;font-weight:800;color:#475569;margin-bottom:4px;">JAM <span style="font-weight:600;color:#7C3AED;">(Otomatis dari Foto)</span></label>' +
+            '<input id="lcJamInput" type="text" value="' + nowTime + '" placeholder="HH:mm:ss" style="width:100%;padding:7px 9px;border:1px solid #CBD5E1;border-radius:8px;font-size:12.5px;background:#fff;" />' +
           '</div>' +
         '</div>' +
         '<div style="border:1.5px dashed #60A5FA;border-radius:12px;padding:14px;background:#F8FAFC;margin-bottom:14px;">' +
@@ -3022,6 +3022,31 @@
     }
     const hint = document.getElementById('lcFillCountHint');
     if (hint) hint.textContent = filled + ' / 31 parameter terisi';
+  }
+
+  function applyDetectedDateTimeFromPhoto(dateIso, timeStr, sourceLabel) {
+    const info = [];
+    if (dateIso && /^\d{4}-\d{2}-\d{2}$/.test(dateIso)) {
+      const dtEl = document.getElementById('lcDateInput');
+      if (dtEl) {
+        dtEl.value = dateIso;
+        dtEl.style.background = '#F0FDF4';
+        dtEl.style.borderColor = '#4ADE80';
+        dtEl.title = 'Tanggal terbaca otomatis (' + sourceLabel + ')';
+        info.push('Tgl ' + isoToDmy(dateIso));
+      }
+    }
+    if (timeStr && /^\d{2}:\d{2}(:\d{2})?$/.test(timeStr)) {
+      const jmEl = document.getElementById('lcJamInput');
+      if (jmEl) {
+        jmEl.value = timeStr.length === 5 ? (timeStr + ':00') : timeStr;
+        jmEl.style.background = '#F0FDF4';
+        jmEl.style.borderColor = '#4ADE80';
+        jmEl.title = 'Jam terbaca otomatis (' + sourceLabel + ')';
+        info.push('Jam ' + jmEl.value);
+      }
+    }
+    return info;
   }
 
   function applyParsedChillerValues(valuesObj, sourceLabel) {
@@ -3081,6 +3106,32 @@
       const m = txt.match(pt.re);
       if (m && m[1]) out[pt.k] = m[1].trim();
     });
+    // Coba deteksi tanggal & jam pada layar York OptiView (mis. "13 DEC 2026" atau "13/12/2026" & "14:14:00")
+    const monMap = { JAN: '01', FEB: '02', MAR: '03', APR: '04', MAY: '05', MEI: '05', JUN: '06', JUL: '07', AUG: '08', AGU: '08', SEP: '09', OCT: '10', OKT: '10', NOV: '11', DEC: '12', DES: '12' };
+    const mNamed = txt.match(/\b(\d{1,2})\s+(JAN|FEB|MAR|APR|MAY|MEI|JUN|JUL|AUG|AGU|SEP|OCT|OKT|NOV|DEC|DES)[A-Z]*\s+(20\d{2})\b/i);
+    if (mNamed) {
+      out._dateIso = mNamed[3] + '-' + (monMap[mNamed[2].toUpperCase().slice(0, 3)] || '01') + '-' + pad2(Number(mNamed[1]));
+    } else {
+      const mSlash = txt.match(/\b(\d{1,2})[\/\-](\d{1,2})[\/\-](20\d{2})\b/);
+      if (mSlash) {
+        const a = Number(mSlash[1]), b = Number(mSlash[2]), y = Number(mSlash[3]);
+        const d = a > 12 ? a : (b > 12 ? b : a);
+        const mo = a > 12 ? b : (b > 12 ? a : b);
+        out._dateIso = y + '-' + pad2(mo) + '-' + pad2(d);
+      }
+    }
+    const mTime = txt.match(/\b(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(AM|PM)?\b/i);
+    if (mTime) {
+      let hh = Number(mTime[1]);
+      const mm = Number(mTime[2]);
+      const ss = mTime[3] !== undefined ? Number(mTime[3]) : 0;
+      const ap = (mTime[4] || '').toUpperCase();
+      if (ap === 'PM' && hh < 12) hh += 12;
+      if (ap === 'AM' && hh === 12) hh = 0;
+      if (hh >= 0 && hh <= 23 && mm >= 0 && mm <= 59) {
+        out._timeStr = pad2(hh) + ':' + pad2(mm) + ':' + pad2(ss);
+      }
+    }
     return out;
   }
 
@@ -3796,9 +3847,11 @@
         CHILLER_FORM_STATE.geminiConfigured = true;
         updateGeminiStatusBadge();
         const cnt = applyParsedChillerValues(res.values || {}, 'AI Vision');
+        const dtInfo = applyDetectedDateTimeFromPhoto(res.detectedDate || '', res.detectedTime || '', 'AI Vision');
+        const dtTxt = dtInfo.length ? (' • ' + dtInfo.join(', ')) : '';
         const noteTxt = res.notes ? (' — ' + res.notes) : '';
-        if (statusEl) statusEl.innerHTML = '<span style="color:#15803D;">✅ Terbaca ' + cnt + '/31 parameter (' + escHtml(res.modelUsed || 'Gemini') + ')' + escHtml(noteTxt) + '</span>';
-        showAdminToast('AI Vision berhasil membaca ' + cnt + ' parameter dari ' + CHILLER_FORM_STATE.photos.length + ' foto! Silakan cek lalu klik Simpan.');
+        if (statusEl) statusEl.innerHTML = '<span style="color:#15803D;">✅ Terbaca ' + cnt + '/31 parameter' + escHtml(dtTxt) + ' (' + escHtml(res.modelUsed || 'Gemini') + ')' + escHtml(noteTxt) + '</span>';
+        showAdminToast('AI Vision berhasil membaca ' + cnt + ' parameter' + dtTxt + ' dari ' + CHILLER_FORM_STATE.photos.length + ' foto! Silakan cek lalu klik Simpan.');
       } catch (err) {
         if (statusEl) statusEl.innerHTML = '<span style="color:#DC2626;">❌ ' + escHtml(err && err.message ? err.message : String(err)) + '</span>';
         showAdminToast('Error AI Vision: ' + (err && err.message ? err.message : err), true);
@@ -3825,8 +3878,10 @@
         }
         const parsed = parseYorkOcrTextFallback(allText);
         const cnt = applyParsedChillerValues(parsed, 'OCR Lokal');
-        if (statusEl) statusEl.innerHTML = '<span style="color:#1D4ED8;">🔍 OCR Lokal menangkap ' + cnt + '/31 parameter. (Untuk akurasi layar gelap/tulisan tangan 99%, gunakan AI Vision)</span>';
-        showAdminToast('OCR Lokal selesai (' + cnt + ' parameter terbaca). Silakan lengkapi/cek lalu Simpan.');
+        const dtInfo = applyDetectedDateTimeFromPhoto(parsed._dateIso || '', parsed._timeStr || '', 'OCR Lokal');
+        const dtTxt = dtInfo.length ? (' • ' + dtInfo.join(', ')) : '';
+        if (statusEl) statusEl.innerHTML = '<span style="color:#1D4ED8;">🔍 OCR Lokal menangkap ' + cnt + '/31 parameter' + escHtml(dtTxt) + '. (Untuk akurasi layar gelap/tulisan tangan 99%, gunakan AI Vision)</span>';
+        showAdminToast('OCR Lokal selesai (' + cnt + ' parameter terbaca' + dtTxt + '). Silakan lengkapi/cek lalu Simpan.');
       } catch (err) {
         if (statusEl) statusEl.innerHTML = '<span style="color:#DC2626;">❌ OCR Lokal gagal: ' + escHtml(err && err.message ? err.message : String(err)) + '</span>';
         showAdminToast('Error OCR Lokal: ' + (err && err.message ? err.message : err), true);
@@ -3843,10 +3898,10 @@
         const op = document.getElementById('lcOpInput');
         if (op) op.value = '';
         const dt = document.getElementById('lcDateInput');
-        if (dt) dt.value = getTodayWitaIso();
+        if (dt) { dt.value = getTodayWitaIso(); dt.style.background = '#fff'; dt.style.borderColor = '#CBD5E1'; }
       }
       const jm = document.getElementById('lcJamInput');
-      if (jm) jm.value = getNowWitaTimeStr();
+      if (jm) { jm.value = getNowWitaTimeStr(); jm.style.background = '#fff'; jm.style.borderColor = '#CBD5E1'; }
       for (let i = 1; i <= 31; i++) {
         const el = document.getElementById('lc_p' + i);
         if (el) {
