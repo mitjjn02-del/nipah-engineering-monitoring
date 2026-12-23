@@ -1723,8 +1723,13 @@
     try { localStorage.removeItem(KEY_SESSION); } catch (e) {}
     closeAuthModal();
     unmountAdminUI();
+    const lcPanel = document.getElementById('logChillerAdminPanel');
+    if (lcPanel) { lcPanel.style.display = 'none'; lcPanel.innerHTML = ''; }
+    CHILLER_FORM_STATE.mounted = false;
     if (typeof STATE !== 'undefined' && STATE.activeView === 'ADMIN_CONTROL' && typeof global.switchView === 'function') {
       global.switchView('DASHBOARD');
+    } else if (typeof global.renderTableView === 'function' && typeof STATE !== 'undefined' && STATE.activeView !== 'DASHBOARD') {
+      global.renderTableView();
     }
     showAdminToast('Mode Admin dinonaktifkan (kembali ke tampilan Publik).');
   }
@@ -1841,7 +1846,6 @@
           '<span style="font-size:13px;color:#334155;">Belum ada file <strong>Absen</strong> / <strong>Jadwal PM AC FCU</strong> bulan ini yang diunggah.</span>' +
         '</div>' +
         '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
-          '<button type="button" class="btn-primary" style="padding:6px 12px;font-size:12px;background:#16A34A;border-color:#16A34A;" onclick="openComplainModal(\'\', \'create\')">📩 Input Complain WA</button>' +
           '<button type="button" class="btn-primary" style="padding:6px 12px;font-size:12px;" onclick="switchView(\'ADMIN_CONTROL\')">Upload Absen &amp; Jadwal FCU</button>' +
           '<button type="button" class="btn-outline" style="padding:6px 10px;font-size:12px;" onclick="window.NipahAdmin.copyPublicLink()">🔗 Salin Link Publik</button>' +
         '</div>';
@@ -1870,7 +1874,6 @@
         '<div style="display:flex;gap:8px;flex-wrap:wrap;">' + chips.join('') + '</div>' +
       '</div>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
-        '<button type="button" class="btn-primary" style="padding:6px 12px;font-size:12px;background:#16A34A;border-color:#16A34A;" onclick="openComplainModal(\'\', \'create\')">📩 Input Complain WA</button>' +
         '<button type="button" class="btn-primary" style="padding:6px 12px;font-size:12px;" onclick="switchView(\'ADMIN_CONTROL\')">Buka Kontrol Admin</button>' +
         '<button type="button" class="btn-outline" style="padding:6px 10px;font-size:12px;" onclick="window.NipahAdmin.copyPublicLink()">🔗 Salin Link Publik</button>' +
         '<button type="button" class="btn-outline" style="padding:6px 10px;font-size:12px;color:#DC2626;" onclick="window.NipahAdmin.logoutAdmin()">🔒 Keluar Admin</button>' +
@@ -2061,18 +2064,16 @@
 
     const absenSum = ADMIN_STATE.lastAbsenSummary;
     const fcuSum = ADMIN_STATE.lastFcuSummary;
-    const raw = getLiveRaw();
-    const openCompCount = ((raw && raw.complains) || []).filter(function (c) { return !c.isDone; }).length;
-    const tab = ADMIN_STATE.activeTab;
+    const tab = ADMIN_STATE.activeTab === 'DONE_COMP' ? 'ABSEN' : ADMIN_STATE.activeTab;
 
     let html =
       '<div class="admin-card" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;">' +
         '<div>' +
           '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
             '<span class="admin-pill-lock">🛡 MODE ADMIN AKTIF</span>' +
-            '<span style="font-size:15px;font-weight:800;color:#0F172A;">Kontrol Admin — Absen, PM AC FCU, Input/Edit &amp; DONE Complain</span>' +
+            '<span style="font-size:15px;font-weight:800;color:#0F172A;">Kontrol Admin — Absen, PM AC FCU &amp; Input Daily Check / Utility Mall</span>' +
           '</div>' +
-          '<div style="font-size:12.5px;color:#64748B;margin-top:4px;">Area privat khusus Admin (tersembunyi total pada link publik yang dibagikan).</div>' +
+          '<div style="font-size:12.5px;color:#64748B;margin-top:4px;">Area privat khusus Admin (tersembunyi total pada link publik yang dibagikan). Untuk kelola/input Complain mandiri, buka langsung menu <strong>COMPLAIN</strong> di sidebar kiri.</div>' +
         '</div>' +
         '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
           '<button type="button" class="btn-outline" style="padding:7px 12px;font-size:12px;" onclick="window.NipahAdmin.copyPublicLink()">🔗 Salin Link Publik</button>' +
@@ -2087,13 +2088,11 @@
           (fcuSum && fcuSum.pendingTotal ? ' (' + fcuSum.pendingTotal + ')' : '') +
         '</button>' +
         '<button type="button" class="admin-tab-btn ' + (tab === 'EDITOR' ? 'active' : '') + '" onclick="window.NipahAdmin.setTab(\'EDITOR\')">✏️ Input / Edit Daily Check &amp; Utility Mall</button>' +
-        '<button type="button" class="admin-tab-btn ' + (tab === 'DONE_COMP' ? 'active' : '') + '" onclick="window.NipahAdmin.setTab(\'DONE_COMP\')">✅ DONE-kan Complain (' + openCompCount + ')</button>' +
       '</div>';
 
     if (tab === 'ABSEN') html += renderAbsenTabHtml(absenSum);
     else if (tab === 'FCU') html += renderFcuTabHtml(fcuSum);
     else if (tab === 'EDITOR') html += renderAdminEditorTabHtml();
-    else if (tab === 'DONE_COMP') html += renderAdminDoneComplainTabHtml();
 
     container.innerHTML = html;
   }
@@ -2750,7 +2749,350 @@
         return;
       }
       renderAdminControlPage();
+    } else if (typeof STATE !== 'undefined' && STATE.activeView === 'COMPLAIN' && forceRender && typeof global.renderTableView === 'function') {
+      global.renderTableView();
     }
+    syncLogChillerPanel();
+  }
+
+  // ==========================================================================
+  // LOGSHEET CHILLER VIA FOTO PANEL (AI VISION + OCR LOKAL -> SHEET CHILLER)
+  // ==========================================================================
+
+  const CHILLER_FORM_STATE = {
+    mounted: false,
+    chillerNo: 'CHILLER 1',
+    photos: [], // [{ name, mimeType, dataUrl, dataBase64 }]
+    geminiConfigured: null,
+    scanning: false
+  };
+
+  const CHILLER_PARAM_GROUPS = [
+    {
+      title: 'A. System & Setpoint (1–2)',
+      items: [
+        { k: 'p1', lbl: '(1) Operating Hours / Number of Starts', ph: 'mis. 12450 / 320' },
+        { k: 'p2', lbl: '(2) Set Point Temp & Current Limit', ph: 'mis. 7.0 °C / 100%' }
+      ]
+    },
+    {
+      title: 'B. Evaporator & Condenser (3–14)',
+      items: [
+        { k: 'p3', lbl: '(3) Leaving Chilled Liquid Temp', ph: '°C' },
+        { k: 'p4', lbl: '(4) Entering Chilled Liquid Temp', ph: '°C' },
+        { k: 'p5', lbl: '(5) Evaporator Small Temp Diff', ph: '°C' },
+        { k: 'p6', lbl: '(6) Evaporator Refrigerant Pressure', ph: 'kPa / bar' },
+        { k: 'p7', lbl: '(7) Evaporator Saturation Temp', ph: '°C' },
+        { k: 'p8', lbl: '(8) Entering Condenser Liquid Temp', ph: '°C' },
+        { k: 'p9', lbl: '(9) Leaving Condenser Liquid Temp', ph: '°C' },
+        { k: 'p10', lbl: '(10) Condenser Saturation Temp', ph: '°C' },
+        { k: 'p11', lbl: '(11) Condenser Small Temp Diff', ph: '°C' },
+        { k: 'p12', lbl: '(12) Condenser Pressure', ph: 'kPa / bar' },
+        { k: 'p13', lbl: '(13) Sub Cooling Temperature', ph: '°C' },
+        { k: 'p14', lbl: '(14) Condenser Refrigerant Level', ph: '%' }
+      ]
+    },
+    {
+      title: 'C. Oil & Compressor (15–21)',
+      items: [
+        { k: 'p15', lbl: '(15) Set Point Oil Press / Pump Freq', ph: 'kPa / Hz' },
+        { k: 'p16', lbl: '(16) Oil Sump Temperature', ph: '°C' },
+        { k: 'p17', lbl: '(17) Pump Oil Pressure', ph: 'kPa / bar' },
+        { k: 'p18', lbl: '(18) Sump Oil Pressure', ph: 'kPa / bar' },
+        { k: 'p19', lbl: '(19) Compressor Discharge Temp', ph: '°C' },
+        { k: 'p20', lbl: '(20) Discharge Superheat', ph: '°C' },
+        { k: 'p21', lbl: '(21) PRV Position / Motor % FLA', ph: '% / %' }
+      ]
+    },
+    {
+      title: 'D. VSD / Electrical & Suhu Panel (22–29)',
+      items: [
+        { k: 'p22', lbl: '(22) Output Voltage', ph: 'V' },
+        { k: 'p23', lbl: '(23) VSD Output Frequency', ph: 'Hz' },
+        { k: 'p24', lbl: '(24) Input Power KW', ph: 'kW' },
+        { k: 'p25', lbl: '(25) Output Current (A)', ph: 'A' },
+        { k: 'p26', lbl: '(26) Output Current (B)', ph: 'A' },
+        { k: 'p27', lbl: '(27) Output Current (C)', ph: 'A' },
+        { k: 'p28', lbl: '(28) Base Plate Temperature', ph: '°C' },
+        { k: 'p29', lbl: '(29) Heat Sink Temperature', ph: '°C' }
+      ]
+    },
+    {
+      title: 'E. Expansion Tank (30–31)',
+      items: [
+        { k: 'p30', lbl: '(30) Expansion Tank Evap', ph: 'bar / %' },
+        { k: 'p31', lbl: '(31) Expansion Tank Condensor', ph: 'bar / %' }
+      ]
+    }
+  ];
+
+  function getNowWitaTimeStr() {
+    try {
+      const parts = new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Asia/Makassar', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false
+      }).formatToParts(new Date());
+      const get = function (t) { const p = parts.find(function (x) { return x.type === t; }); return p ? p.value : '00'; };
+      return get('hour') + ':' + get('minute') + ':' + get('second');
+    } catch (e) {
+      return '08:00:00';
+    }
+  }
+
+  function compressImageFileToJpeg(file, maxDim, quality) {
+    return new Promise(function (resolve, reject) {
+      const reader = new FileReader();
+      reader.onerror = function () { reject(new Error('Gagal membaca file gambar ' + file.name)); };
+      reader.onload = function (ev) {
+        const img = new Image();
+        img.onerror = function () { reject(new Error('File bukan gambar valid: ' + file.name)); };
+        img.onload = function () {
+          let w = img.width, h = img.height;
+          if (w > maxDim || h > maxDim) {
+            const ratio = Math.min(maxDim / w, maxDim / h);
+            w = Math.round(w * ratio);
+            h = Math.round(h * ratio);
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+          const dataUrl = canvas.toDataURL('image/jpeg', quality || 0.85);
+          const b64 = dataUrl.replace(/^data:[^;]+;base64,/, '');
+          resolve({ name: file.name, mimeType: 'image/jpeg', dataUrl: dataUrl, dataBase64: b64 });
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function renderChillerPhotoThumbs() {
+    const box = document.getElementById('lcPhotoThumbs');
+    if (!box) return;
+    if (!CHILLER_FORM_STATE.photos.length) {
+      box.innerHTML = '<div style="font-size:12px;color:#64748B;">Belum ada foto dipilih. Anda bisa memilih <strong>1 atau beberapa foto layar panel sekaligus</strong> (System, Evap/Cond, Oil, VSD, Expansion Tank).</div>';
+      return;
+    }
+    box.innerHTML = CHILLER_FORM_STATE.photos.map(function (ph, idx) {
+      return '<div style="position:relative;display:inline-block;border:1px solid #CBD5E1;border-radius:10px;overflow:hidden;background:#0F172A;width:110px;height:82px;">' +
+        '<img src="' + ph.dataUrl + '" style="width:100%;height:100%;object-fit:cover;display:block;" title="' + escHtml(ph.name) + '" />' +
+        '<button type="button" onclick="window.NipahAdmin.removeChillerPhoto(' + idx + ')" style="position:absolute;top:3px;right:3px;width:20px;height:20px;border-radius:999px;border:none;background:rgba(220,38,38,.92);color:#fff;font-weight:800;font-size:12px;cursor:pointer;line-height:1;" title="Hapus foto ini">×</button>' +
+      '</div>';
+    }).join('');
+  }
+
+  function updateGeminiStatusBadge() {
+    const el = document.getElementById('lcGeminiStatusBadge');
+    if (!el) return;
+    if (CHILLER_FORM_STATE.geminiConfigured === true) {
+      el.innerHTML = '<span class="admin-badge ab-green">✨ AI Vision Siap</span>';
+    } else if (CHILLER_FORM_STATE.geminiConfigured === false) {
+      el.innerHTML = '<span class="admin-badge ab-amber">🔑 API Key AI Belum Diatur</span>';
+    } else {
+      el.innerHTML = '<span class="admin-badge ab-slate">Memeriksa AI...</span>';
+    }
+  }
+
+  function checkGeminiStatusQuietly() {
+    if (!ADMIN_STATE.unlocked || !global.NipahDirectClient || typeof global.NipahDirectClient.postAppsScriptDirect !== 'function') return;
+    global.NipahDirectClient.postAppsScriptDirect('getGeminiStatus', {}).then(function (res) {
+      if (res && res.ok) {
+        CHILLER_FORM_STATE.geminiConfigured = Boolean(res.configured);
+        updateGeminiStatusBadge();
+      }
+    }).catch(function () {});
+  }
+
+  function syncLogChillerPanel() {
+    const panel = document.getElementById('logChillerAdminPanel');
+    if (!panel) return;
+    const isChillerView = typeof STATE !== 'undefined' && STATE.activeView === 'LOG CHILLER';
+    if (!ADMIN_STATE.unlocked || !isChillerView) {
+      panel.style.display = 'none';
+      return;
+    }
+    panel.style.display = 'block';
+    if (CHILLER_FORM_STATE.mounted && document.getElementById('lcOpInput')) {
+      updateGeminiStatusBadge();
+      return;
+    }
+
+    const staffOptions = [
+      'HAERIL', 'ABDUL KADIR', 'RIZAL KAWASAN', 'HASAN BASRI', 'ANDI ASDAR',
+      'M ALIF SAPUTRA', 'ACHMAD FADHLY', 'FIRMANSYAH', 'NASRULLAH',
+      'ABDUL RIDWAN SAUD', 'ALDY', 'DAYUNG KUMORO', 'FEBRIYANTO', 'ASRIADI',
+      'SULFIKAR', 'RYAN ARDIANSYAH', 'A MUH AMINUL ASKAR'
+    ];
+    const todayIso = getTodayWitaIso();
+    const nowTime = getNowWitaTimeStr();
+
+    const groupsHtml = CHILLER_PARAM_GROUPS.map(function (grp) {
+      return '<div style="margin-bottom:12px;padding:12px;border:1px solid #E2E8F0;border-radius:10px;background:#F8FAFC;">' +
+        '<div style="font-size:12px;font-weight:800;color:#1E293B;margin-bottom:8px;">' + escHtml(grp.title) + '</div>' +
+        '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(215px,1fr));gap:8px;">' +
+          grp.items.map(function (it) {
+            return '<div>' +
+              '<label for="lc_' + it.k + '" style="display:block;font-size:10.5px;font-weight:700;color:#475569;margin-bottom:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="' + escHtml(it.lbl) + '">' + escHtml(it.lbl) + '</label>' +
+              '<input id="lc_' + it.k + '" type="text" placeholder="' + escHtml(it.ph) + '" style="width:100%;padding:6px 8px;border:1px solid #CBD5E1;border-radius:7px;font-size:12px;background:#fff;transition:.15s;" />' +
+            '</div>';
+          }).join('') +
+        '</div>' +
+      '</div>';
+    }).join('');
+
+    panel.innerHTML =
+      '<datalist id="lcStaffList">' + staffOptions.map(function (s) { return '<option value="' + s + '">'; }).join('') + '</datalist>' +
+      '<div class="admin-card" style="border:1.5px solid #93C5FD;background:linear-gradient(180deg,#F8FAFF 0%,#FFFFFF 100%);">' +
+        '<div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:10px;margin-bottom:14px;">' +
+          '<div>' +
+            '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+              '<span class="admin-pill-lock">📷 INPUT LOGSHEET CHILLER VIA FOTO</span>' +
+              '<span id="lcGeminiStatusBadge"></span>' +
+            '</div>' +
+            '<div style="font-size:12px;color:#475569;margin-top:4px;">Cukup pilih <strong>Operator, Tanggal, Chiller 1/2/3</strong> lalu unggah foto layar panel Chiller (York OptiView / HMI) — 31 kolom otomatis terisi &amp; langsung tersimpan ke Spreadsheet + AppSheet <strong>CHILLER</strong>!</div>' +
+          '</div>' +
+          '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+            '<button type="button" class="btn-outline" style="padding:6px 10px;font-size:11.5px;" onclick="window.NipahAdmin.configureGeminiApiKey()" title="Atur API Key gratis Google AI Studio (tersimpan aman di Apps Script, bukan di browser)">🔑 Atur API Key AI (Gratis)</button>' +
+            '<button type="button" class="btn-outline" style="padding:6px 10px;font-size:11.5px;color:#DC2626;" onclick="window.NipahAdmin.resetLogChillerForm()">↺ Reset Form</button>' +
+          '</div>' +
+        '</div>' +
+        '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:10px;margin-bottom:14px;padding:12px;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:10px;">' +
+          '<div>' +
+            '<label style="display:block;font-size:11px;font-weight:800;color:#1E3A8A;margin-bottom:4px;">1. OPERATOR (PIC) *</label>' +
+            '<input id="lcOpInput" list="lcStaffList" placeholder="Pilih / ketik nama operator" style="width:100%;padding:7px 9px;border:1px solid #93C5FD;border-radius:8px;font-size:12.5px;background:#fff;" />' +
+          '</div>' +
+          '<div>' +
+            '<label style="display:block;font-size:11px;font-weight:800;color:#1E3A8A;margin-bottom:4px;">2. TANGGAL *</label>' +
+            '<input id="lcDateInput" type="date" value="' + todayIso + '" style="width:100%;padding:7px 9px;border:1px solid #93C5FD;border-radius:8px;font-size:12.5px;background:#fff;" />' +
+          '</div>' +
+          '<div>' +
+            '<label style="display:block;font-size:11px;font-weight:800;color:#1E3A8A;margin-bottom:4px;">JAM (WITA)</label>' +
+            '<input id="lcJamInput" type="text" value="' + nowTime + '" placeholder="HH:mm:ss" style="width:100%;padding:7px 9px;border:1px solid #93C5FD;border-radius:8px;font-size:12.5px;background:#fff;" />' +
+          '</div>' +
+          '<div>' +
+            '<label style="display:block;font-size:11px;font-weight:800;color:#1E3A8A;margin-bottom:4px;">3. NOMOR CHILLER *</label>' +
+            '<div id="lcChillerBtns" style="display:flex;gap:6px;">' +
+              ['CHILLER 1', 'CHILLER 2', 'CHILLER 3'].map(function (ch) {
+                const act = CHILLER_FORM_STATE.chillerNo === ch;
+                return '<button type="button" data-ch="' + ch + '" onclick="window.NipahAdmin.selectChillerNo(\'' + ch + '\')" style="flex:1;padding:7px 6px;border-radius:8px;font-size:11.5px;font-weight:800;cursor:pointer;border:1.5px solid ' + (act ? '#2563EB' : '#CBD5E1') + ';background:' + (act ? '#2563EB' : '#fff') + ';color:' + (act ? '#fff' : '#334155') + ';">' + ch.replace('CHILLER ', 'CH ') + '</button>';
+              }).join('') +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+        '<div style="border:1.5px dashed #60A5FA;border-radius:12px;padding:14px;background:#F8FAFC;margin-bottom:14px;">' +
+          '<div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;">' +
+            '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">' +
+              '<label class="btn-primary" style="cursor:pointer;padding:8px 14px;font-size:12.5px;display:inline-flex;align-items:center;gap:6px;">' +
+                '📸 Pilih / Ambil Foto Panel Chiller<input id="lcPhotoInput" type="file" accept="image/*" multiple style="display:none;" onchange="window.NipahAdmin.handleChillerPhotos(this)" />' +
+              '</label>' +
+              '<button id="btnLcScanAi" type="button" class="btn-primary" style="padding:8px 14px;font-size:12.5px;background:#7C3AED;border-color:#7C3AED;" onclick="window.NipahAdmin.scanChillerPhotosAi()">✨ Baca Foto Otomatis (AI Vision)</button>' +
+              '<button id="btnLcScanOcr" type="button" class="btn-outline" style="padding:8px 12px;font-size:12px;" onclick="window.NipahAdmin.scanChillerPhotosLocalOcr()" title="Alternatif pembacaan langsung di browser tanpa API Key">🔍 OCR Lokal</button>' +
+            '</div>' +
+            '<div id="lcScanStatus" style="font-size:12px;font-weight:600;color:#475569;"></div>' +
+          '</div>' +
+          '<div id="lcPhotoThumbs" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;"></div>' +
+        '</div>' +
+        '<details id="lcParamsDetails" open style="margin-bottom:14px;">' +
+          '<summary style="cursor:pointer;font-size:13px;font-weight:800;color:#0F172A;margin-bottom:10px;user-select:none;">📋 Hasil Pembacaan 31 Parameter Logsheet Chiller (Bisa Dicek / Diedit Sebelum Simpan)</summary>' +
+          groupsHtml +
+        '</details>' +
+        '<div style="display:flex;justify-content:flex-end;gap:10px;align-items:center;flex-wrap:wrap;">' +
+          '<span id="lcFillCountHint" style="font-size:12px;color:#64748B;">0 / 31 parameter terisi</span>' +
+          '<button id="btnLcSave" type="button" class="btn-primary" style="padding:9px 18px;font-size:13px;background:#16A34A;border-color:#16A34A;" onclick="window.NipahAdmin.submitLogChiller()">💾 Simpan Logsheet ke Spreadsheet &amp; AppSheet CHILLER</button>' +
+        '</div>' +
+      '</div>';
+
+    CHILLER_FORM_STATE.mounted = true;
+    renderChillerPhotoThumbs();
+    updateGeminiStatusBadge();
+    if (CHILLER_FORM_STATE.geminiConfigured === null) checkGeminiStatusQuietly();
+
+    for (let i = 1; i <= 31; i++) {
+      const inp = document.getElementById('lc_p' + i);
+      if (inp) inp.addEventListener('input', updateChillerFillCount);
+    }
+  }
+
+  function updateChillerFillCount() {
+    let filled = 0;
+    for (let i = 1; i <= 31; i++) {
+      const el = document.getElementById('lc_p' + i);
+      if (el && el.value.trim()) filled++;
+    }
+    const hint = document.getElementById('lcFillCountHint');
+    if (hint) hint.textContent = filled + ' / 31 parameter terisi';
+  }
+
+  function applyParsedChillerValues(valuesObj, sourceLabel) {
+    let newlyFilled = 0;
+    for (let i = 1; i <= 31; i++) {
+      const k = 'p' + i;
+      const val = valuesObj && valuesObj[k] ? String(valuesObj[k]).trim() : '';
+      if (!val) continue;
+      const el = document.getElementById('lc_' + k);
+      if (el) {
+        el.value = val;
+        el.style.background = '#F0FDF4';
+        el.style.borderColor = '#4ADE80';
+        el.title = 'Terbaca otomatis (' + sourceLabel + ')';
+        newlyFilled++;
+      }
+    }
+    updateChillerFillCount();
+    return newlyFilled;
+  }
+
+  function parseYorkOcrTextFallback(rawText) {
+    const txt = String(rawText || '').replace(/\r/g, '\n');
+    const out = {};
+    const numUnit = '([+-]?\\d+(?:[.,]\\d+)?(?:\\s*(?:°?C|°?F|kPa|bar|psi|Hz|kW|V|A|%))?)';
+    const patterns = [
+      { k: 'p1', re: /(?:operating\s*hours?|run\s*hours?)\s*[:=\-]?\s*(\d+(?:[.,]\d+)?)/i },
+      { k: 'p2', re: /(?:set\s*point|leaving\s*chilled.*?setpoint)\s*[:=\-]?\s*([+-]?\d+(?:[.,]\d+)?(?:\s*°?[CF])?)/i },
+      { k: 'p3', re: new RegExp('leaving\\s*chilled(?:\\s*liquid)?(?:\\s*temp(?:erature)?)?\\s*[:=\\-]?\\s*' + numUnit, 'i') },
+      { k: 'p4', re: new RegExp('(?:return|entering)\\s*chilled(?:\\s*liquid)?(?:\\s*temp(?:erature)?)?\\s*[:=\\-]?\\s*' + numUnit, 'i') },
+      { k: 'p5', re: new RegExp('evap(?:orator)?\\s*small\\s*temp(?:erature)?\\s*diff(?:erence)?\\s*[:=\\-]?\\s*' + numUnit, 'i') },
+      { k: 'p6', re: new RegExp('evap(?:orator)?(?:\\s*refrigerant)?\\s*press(?:ure)?\\s*[:=\\-]?\\s*' + numUnit, 'i') },
+      { k: 'p7', re: new RegExp('evap(?:orator)?\\s*sat(?:uration)?\\s*temp(?:erature)?\\s*[:=\\-]?\\s*' + numUnit, 'i') },
+      { k: 'p8', re: new RegExp('entering\\s*cond(?:enser)?(?:\\s*liquid)?(?:\\s*temp(?:erature)?)?\\s*[:=\\-]?\\s*' + numUnit, 'i') },
+      { k: 'p9', re: new RegExp('leaving\\s*cond(?:enser)?(?:\\s*liquid)?(?:\\s*temp(?:erature)?)?\\s*[:=\\-]?\\s*' + numUnit, 'i') },
+      { k: 'p10', re: new RegExp('cond(?:enser)?\\s*sat(?:uration)?\\s*temp(?:erature)?\\s*[:=\\-]?\\s*' + numUnit, 'i') },
+      { k: 'p11', re: new RegExp('cond(?:enser)?\\s*small\\s*temp(?:erature)?\\s*diff(?:erence)?\\s*[:=\\-]?\\s*' + numUnit, 'i') },
+      { k: 'p12', re: new RegExp('cond(?:enser)?\\s*press(?:ure)?\\s*[:=\\-]?\\s*' + numUnit, 'i') },
+      { k: 'p13', re: new RegExp('sub\\s*cool(?:ing)?(?:\\s*temp(?:erature)?)?\\s*[:=\\-]?\\s*' + numUnit, 'i') },
+      { k: 'p14', re: new RegExp('(?:cond(?:enser)?\\s*)?(?:refrigerant|liquid)\\s*level\\s*[:=\\-]?\\s*' + numUnit, 'i') },
+      { k: 'p16', re: new RegExp('oil\\s*sump\\s*temp(?:erature)?\\s*[:=\\-]?\\s*' + numUnit, 'i') },
+      { k: 'p17', re: new RegExp('(?:pump\\s*oil|oil\\s*pump|discharge\\s*oil)\\s*press(?:ure)?\\s*[:=\\-]?\\s*' + numUnit, 'i') },
+      { k: 'p18', re: new RegExp('sump\\s*oil\\s*press(?:ure)?\\s*[:=\\-]?\\s*' + numUnit, 'i') },
+      { k: 'p19', re: new RegExp('(?:compressor\\s*)?discharge\\s*temp(?:erature)?\\s*[:=\\-]?\\s*' + numUnit, 'i') },
+      { k: 'p20', re: new RegExp('discharge\\s*super\\s*heat\\s*[:=\\-]?\\s*' + numUnit, 'i') },
+      { k: 'p21', re: new RegExp('(?:prv\\s*pos(?:ition)?|%\\s*full\\s*load\\s*amps|fla)\\s*[:=\\-]?\\s*' + numUnit, 'i') },
+      { k: 'p22', re: new RegExp('output\\s*voltage\\s*[:=\\-]?\\s*' + numUnit, 'i') },
+      { k: 'p23', re: new RegExp('(?:vsd\\s*)?output\\s*freq(?:uency)?\\s*[:=\\-]?\\s*' + numUnit, 'i') },
+      { k: 'p24', re: new RegExp('input\\s*power\\s*(?:kw)?\\s*[:=\\-]?\\s*' + numUnit, 'i') },
+      { k: 'p25', re: new RegExp('(?:output\\s*current\\s*\\(?a\\)?|phase\\s*a\\s*current)\\s*[:=\\-]?\\s*' + numUnit, 'i') },
+      { k: 'p26', re: new RegExp('(?:output\\s*current\\s*\\(?b\\)?|phase\\s*b\\s*current)\\s*[:=\\-]?\\s*' + numUnit, 'i') },
+      { k: 'p27', re: new RegExp('(?:output\\s*current\\s*\\(?c\\)?|phase\\s*c\\s*current)\\s*[:=\\-]?\\s*' + numUnit, 'i') },
+      { k: 'p28', re: new RegExp('base\\s*plate\\s*temp(?:erature)?\\s*[:=\\-]?\\s*' + numUnit, 'i') },
+      { k: 'p29', re: new RegExp('heat\\s*sink\\s*temp(?:erature)?\\s*[:=\\-]?\\s*' + numUnit, 'i') }
+    ];
+    patterns.forEach(function (pt) {
+      const m = txt.match(pt.re);
+      if (m && m[1]) out[pt.k] = m[1].trim();
+    });
+    return out;
+  }
+
+  function loadTesseractScript() {
+    if (global.Tesseract) return Promise.resolve(global.Tesseract);
+    return new Promise(function (resolve, reject) {
+      const s = document.createElement('script');
+      s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+      s.onload = function () { resolve(global.Tesseract); };
+      s.onerror = function () { reject(new Error('Gagal memuat library OCR Tesseract.js dari CDN.')); };
+      document.head.appendChild(s);
+    });
   }
 
   // ==========================================================================
@@ -2800,6 +3142,7 @@
         if (ADMIN_STATE.unlocked && viewName === 'DASHBOARD') {
           renderAdminDashboardBanner();
         }
+        syncLogChillerPanel();
       };
       wrappedSwitch.__adminWrapped = true;
       global.switchView = wrappedSwitch;
@@ -3342,6 +3685,219 @@
         if (typeof global.fetchLiveData === 'function') await global.fetchLiveData(true);
       } catch (err) {
         showAdminToast('Error: ' + (err && err.message ? err.message : err), true);
+      }
+    },
+    quickDoneComplainPrompt: async function (compId) {
+      if (!compId) return;
+      const tindakan = window.prompt(
+        'Tandai Complain "' + compId + '" sebagai DONE di Spreadsheet?\nMasukkan Tindakan Penyelesaian (opsional):',
+        'Selesai ditindaklanjuti'
+      );
+      if (tindakan === null) return;
+      try {
+        showAdminToast('Memperbarui ' + compId + ' ke DONE...');
+        const res = await global.NipahDirectClient.postAppsScriptDirect('updateComplain', {
+          id: compId,
+          status: 'DONE',
+          tindakan: tindakan.trim() || 'Selesai ditindaklanjuti (Admin Web)'
+        });
+        if (!res || !res.ok) throw new Error((res && res.error) || 'Gagal memperbarui status Complain.');
+        showAdminToast(res.message || ('Complain ' + compId + ' berhasil ditandai DONE!'));
+        if (typeof global.fetchLiveData === 'function') await global.fetchLiveData(true);
+        if (typeof global.renderTableView === 'function') global.renderTableView();
+        refreshAdminViews(true);
+      } catch (err) {
+        showAdminToast('Error: ' + (err && err.message ? err.message : err), true);
+      }
+    },
+    selectChillerNo: function (chName) {
+      CHILLER_FORM_STATE.chillerNo = chName || 'CHILLER 1';
+      const wrap = document.getElementById('lcChillerBtns');
+      if (wrap) {
+        wrap.querySelectorAll('button[data-ch]').forEach(function (btn) {
+          const act = btn.getAttribute('data-ch') === CHILLER_FORM_STATE.chillerNo;
+          btn.style.borderColor = act ? '#2563EB' : '#CBD5E1';
+          btn.style.background = act ? '#2563EB' : '#fff';
+          btn.style.color = act ? '#fff' : '#334155';
+        });
+      }
+    },
+    handleChillerPhotos: async function (inputEl) {
+      const files = Array.from((inputEl && inputEl.files) || []);
+      if (!files.length) return;
+      const statusEl = document.getElementById('lcScanStatus');
+      if (statusEl) statusEl.textContent = 'Memproses ' + files.length + ' foto...';
+      try {
+        for (let i = 0; i < files.length; i++) {
+          if (CHILLER_FORM_STATE.photos.length >= 6) {
+            showAdminToast('Maksimal 6 foto sekaligus per logsheet.', true);
+            break;
+          }
+          const comp = await compressImageFileToJpeg(files[i], 1400, 0.85);
+          CHILLER_FORM_STATE.photos.push(comp);
+        }
+        renderChillerPhotoThumbs();
+        if (statusEl) statusEl.textContent = CHILLER_FORM_STATE.photos.length + ' foto siap dibaca — klik "✨ Baca Foto Otomatis (AI Vision)"';
+      } catch (err) {
+        showAdminToast('Gagal memproses foto: ' + (err && err.message ? err.message : err), true);
+        if (statusEl) statusEl.textContent = '';
+      } finally {
+        if (inputEl) inputEl.value = '';
+      }
+    },
+    removeChillerPhoto: function (idx) {
+      CHILLER_FORM_STATE.photos.splice(idx, 1);
+      renderChillerPhotoThumbs();
+      const statusEl = document.getElementById('lcScanStatus');
+      if (statusEl) statusEl.textContent = CHILLER_FORM_STATE.photos.length ? (CHILLER_FORM_STATE.photos.length + ' foto siap dibaca') : '';
+    },
+    configureGeminiApiKey: async function () {
+      const key = window.prompt(
+        'Masukkan Gemini API Key gratis dari Google AI Studio (https://aistudio.google.com/apikey).\n' +
+        'Key disimpan aman di Script Properties Apps Script (TIDAK terlihat di kode web / GitHub).\n\n' +
+        'Tempel API Key (kosongkan untuk menghapus):',
+        ''
+      );
+      if (key === null) return;
+      try {
+        const res = await global.NipahDirectClient.postAppsScriptDirect('saveGeminiKey', { apiKey: key.trim() });
+        if (!res || !res.ok) throw new Error((res && res.error) || 'Gagal menyimpan API Key.');
+        CHILLER_FORM_STATE.geminiConfigured = Boolean(res.configured);
+        updateGeminiStatusBadge();
+        showAdminToast(res.message || 'API Key AI berhasil diperbarui!');
+      } catch (err) {
+        showAdminToast('Error: ' + (err && err.message ? err.message : err), true);
+      }
+    },
+    scanChillerPhotosAi: async function () {
+      if (!CHILLER_FORM_STATE.photos.length) {
+        showAdminToast('Pilih minimal 1 foto panel Chiller terlebih dahulu!', true);
+        return;
+      }
+      const btn = document.getElementById('btnLcScanAi');
+      const statusEl = document.getElementById('lcScanStatus');
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ AI Membaca Foto...'; }
+      if (statusEl) statusEl.textContent = 'Mengirim ' + CHILLER_FORM_STATE.photos.length + ' foto ke Gemini Vision AI...';
+      try {
+        const payloadImgs = CHILLER_FORM_STATE.photos.map(function (p) {
+          return { mimeType: p.mimeType, dataBase64: p.dataBase64 };
+        });
+        const res = await global.NipahDirectClient.postAppsScriptDirect('parseChillerPhoto', { images: payloadImgs });
+        if (!res || !res.ok) {
+          if (res && res.needKey) {
+            CHILLER_FORM_STATE.geminiConfigured = false;
+            updateGeminiStatusBadge();
+            if (statusEl) statusEl.textContent = '⚠️ API Key AI belum diatur — klik "🔑 Atur API Key AI (Gratis)" atau coba "🔍 OCR Lokal"';
+            showAdminToast(res.error, true);
+            return;
+          }
+          throw new Error((res && res.error) || 'Gagal membaca foto.');
+        }
+        CHILLER_FORM_STATE.geminiConfigured = true;
+        updateGeminiStatusBadge();
+        const cnt = applyParsedChillerValues(res.values || {}, 'AI Vision');
+        const noteTxt = res.notes ? (' — ' + res.notes) : '';
+        if (statusEl) statusEl.innerHTML = '<span style="color:#15803D;">✅ Terbaca ' + cnt + '/31 parameter (' + escHtml(res.modelUsed || 'Gemini') + ')' + escHtml(noteTxt) + '</span>';
+        showAdminToast('AI Vision berhasil membaca ' + cnt + ' parameter dari ' + CHILLER_FORM_STATE.photos.length + ' foto! Silakan cek lalu klik Simpan.');
+      } catch (err) {
+        if (statusEl) statusEl.innerHTML = '<span style="color:#DC2626;">❌ ' + escHtml(err && err.message ? err.message : String(err)) + '</span>';
+        showAdminToast('Error AI Vision: ' + (err && err.message ? err.message : err), true);
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '✨ Baca Foto Otomatis (AI Vision)'; }
+      }
+    },
+    scanChillerPhotosLocalOcr: async function () {
+      if (!CHILLER_FORM_STATE.photos.length) {
+        showAdminToast('Pilih minimal 1 foto panel Chiller terlebih dahulu!', true);
+        return;
+      }
+      const btn = document.getElementById('btnLcScanOcr');
+      const statusEl = document.getElementById('lcScanStatus');
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ OCR Lokal...'; }
+      if (statusEl) statusEl.textContent = 'Memuat mesin OCR lokal & membaca ' + CHILLER_FORM_STATE.photos.length + ' foto...';
+      try {
+        const Tess = await loadTesseractScript();
+        let allText = '';
+        for (let i = 0; i < CHILLER_FORM_STATE.photos.length; i++) {
+          if (statusEl) statusEl.textContent = 'Membaca foto ' + (i + 1) + '/' + CHILLER_FORM_STATE.photos.length + ' (OCR lokal)...';
+          const r = await Tess.recognize(CHILLER_FORM_STATE.photos[i].dataUrl, 'eng');
+          if (r && r.data && r.data.text) allText += '\n' + r.data.text;
+        }
+        const parsed = parseYorkOcrTextFallback(allText);
+        const cnt = applyParsedChillerValues(parsed, 'OCR Lokal');
+        if (statusEl) statusEl.innerHTML = '<span style="color:#1D4ED8;">🔍 OCR Lokal menangkap ' + cnt + '/31 parameter. (Untuk akurasi layar gelap/tulisan tangan 99%, gunakan AI Vision)</span>';
+        showAdminToast('OCR Lokal selesai (' + cnt + ' parameter terbaca). Silakan lengkapi/cek lalu Simpan.');
+      } catch (err) {
+        if (statusEl) statusEl.innerHTML = '<span style="color:#DC2626;">❌ OCR Lokal gagal: ' + escHtml(err && err.message ? err.message : String(err)) + '</span>';
+        showAdminToast('Error OCR Lokal: ' + (err && err.message ? err.message : err), true);
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '🔍 OCR Lokal'; }
+      }
+    },
+    resetLogChillerForm: function (keepHeader) {
+      CHILLER_FORM_STATE.photos = [];
+      renderChillerPhotoThumbs();
+      const statusEl = document.getElementById('lcScanStatus');
+      if (statusEl) statusEl.textContent = '';
+      if (!keepHeader) {
+        const op = document.getElementById('lcOpInput');
+        if (op) op.value = '';
+        const dt = document.getElementById('lcDateInput');
+        if (dt) dt.value = getTodayWitaIso();
+      }
+      const jm = document.getElementById('lcJamInput');
+      if (jm) jm.value = getNowWitaTimeStr();
+      for (let i = 1; i <= 31; i++) {
+        const el = document.getElementById('lc_p' + i);
+        if (el) {
+          el.value = '';
+          el.style.background = '#fff';
+          el.style.borderColor = '#CBD5E1';
+          el.title = '';
+        }
+      }
+      updateChillerFillCount();
+    },
+    submitLogChiller: async function () {
+      const opEl = document.getElementById('lcOpInput');
+      const dtEl = document.getElementById('lcDateInput');
+      const jmEl = document.getElementById('lcJamInput');
+      const btn = document.getElementById('btnLcSave');
+      const pic = opEl ? opEl.value.trim() : '';
+      const dateIso = dtEl ? dtEl.value.trim() : '';
+      const jam = jmEl ? jmEl.value.trim() : '';
+      if (!pic) { showAdminToast('Nama Operator (PIC) wajib diisi!', true); if (opEl) opEl.focus(); return; }
+      if (!dateIso) { showAdminToast('Tanggal wajib dipilih!', true); if (dtEl) dtEl.focus(); return; }
+
+      const values = {};
+      let filled = 0;
+      for (let i = 1; i <= 31; i++) {
+        const k = 'p' + i;
+        const el = document.getElementById('lc_' + k);
+        const v = el ? el.value.trim() : '';
+        values[k] = v;
+        if (v) filled++;
+      }
+      if (filled === 0 && !confirm('Semua 31 parameter Chiller masih kosong. Tetap simpan baris kosong?')) return;
+
+      if (btn) { btn.disabled = true; btn.textContent = '⏳ Menyimpan ke Spreadsheet...'; }
+      try {
+        const res = await global.NipahDirectClient.postAppsScriptDirect('saveLogChiller', {
+          dateIso: dateIso,
+          jam: jam || getNowWitaTimeStr(),
+          chiller: CHILLER_FORM_STATE.chillerNo,
+          pic: pic,
+          values: values
+        });
+        if (!res || !res.ok) throw new Error((res && res.error) || 'Gagal menyimpan Logsheet Chiller.');
+        showAdminToast(res.message || 'Logsheet Chiller berhasil disimpan ke Spreadsheet & AppSheet!');
+        global.NipahAdmin.resetLogChillerForm(true);
+        if (typeof global.fetchLiveData === 'function') await global.fetchLiveData(true);
+        if (typeof global.renderTableView === 'function') global.renderTableView();
+      } catch (err) {
+        showAdminToast('Error simpan Logsheet Chiller: ' + (err && err.message ? err.message : err), true);
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = '💾 Simpan Logsheet ke Spreadsheet & AppSheet CHILLER'; }
       }
     }
   };
