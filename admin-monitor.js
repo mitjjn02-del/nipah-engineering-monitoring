@@ -3729,11 +3729,11 @@
       if (statusEl) statusEl.textContent = 'Memproses ' + files.length + ' foto...';
       try {
         for (let i = 0; i < files.length; i++) {
-          if (CHILLER_FORM_STATE.photos.length >= 6) {
-            showAdminToast('Maksimal 6 foto sekaligus per logsheet.', true);
+          if (CHILLER_FORM_STATE.photos.length >= 10) {
+            showAdminToast('Maksimal 10 foto sekaligus per logsheet.', true);
             break;
           }
-          const comp = await compressImageFileToJpeg(files[i], 1400, 0.85);
+          const comp = await compressImageFileToJpeg(files[i], 1200, 0.80);
           CHILLER_FORM_STATE.photos.push(comp);
         }
         renderChillerPhotoThumbs();
