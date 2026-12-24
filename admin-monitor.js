@@ -235,13 +235,28 @@
       .trim();
   }
 
+  function stripTenantNoise(cleanStr) {
+    return String(cleanStr || '')
+      .replace(/\b(fcu|ac|standing|split|cassette|ducting|unit|maintenance|cuci|pencucian|cek|indoor|outdoor|lt|gdg|gedung|lg|gf|ug|bs|basement|office|dekat|samping|depan|belakang|kasir|gudang|ruang|kelas|titik|phase)\b/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
   function phoneticTenantKey(noSpaceStr) {
-    return String(noSpaceStr || '')
-      .replace(/ph/g, 'f')
-      .replace(/sh/g, 's')
-      .replace(/z/g, 's')
-      .replace(/q/g, 'g')
+    let s = String(noSpaceStr || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, '')
+      .replace(/ph|fh/g, 'f')
+      .replace(/v/g, 'f')
+      .replace(/ck|ch|q|k/g, 'c')
+      .replace(/sh|z/g, 's')
+      .replace(/th/g, 't')
+      .replace(/ou|au/g, 'o')
+      .replace(/ae|ei|ey/g, 'e')
+      .replace(/y/g, 'i')
       .replace(/(.)\1+/g, '$1');
+    if (s.length >= 6 && s.endsWith('s')) s = s.slice(0, -1);
+    return s;
   }
 
   function extractTenantAliases(rawTenant) {
@@ -278,7 +293,12 @@
 
     // Singkatan & variasi penulisan populer di Nipah Mall
     if (noParen.indexOf('kalla business school') !== -1) aliases.add('kbs');
-    if (noParen.indexOf('urban fashion') !== -1) aliases.add('ufcs');
+    if (noParen.indexOf('urban fashion') !== -1) {
+      aliases.add('ufcs');
+      aliases.add('urban co');
+      aliases.add('urbanco');
+      aliases.add('urban fashion');
+    }
     if (noParen.indexOf('bakso lapangan tembak') !== -1) aliases.add('blt');
     if (noParen.indexOf('ramen1') !== -1 || noParen.indexOf('ramen 1') !== -1) {
       aliases.add('ramen1');
@@ -300,6 +320,41 @@
       aliases.add('kidzlandia');
       aliases.add('kidzilandia');
       aliases.add('kidslandia');
+    }
+    if (noParen.indexOf('photomatics') !== -1) {
+      aliases.add('photomatic');
+      aliases.add('fhotometik');
+      aliases.add('fotomatik');
+    }
+    if (noParen === 'd sound' || noParen === 'dsound') {
+      aliases.add('dsound');
+      aliases.add('d sound');
+      aliases.add('desound');
+    }
+    if (noParen.indexOf('timezone') !== -1 || noParen.indexOf('time zone') !== -1) {
+      aliases.add('timezone');
+      aliases.add('time zone');
+    }
+    if (noParen.indexOf('fit hub') !== -1 || noParen.indexOf('fithub') !== -1) {
+      aliases.add('fithub');
+      aliases.add('fit hub');
+    }
+    if (noParen.indexOf('mr diy') !== -1 || noParen.indexOf('mrdiy') !== -1) {
+      aliases.add('mr diy');
+      aliases.add('mrdiy');
+      aliases.add('diy');
+    }
+    if (noParen.indexOf('bikin bikin') !== -1) {
+      aliases.add('bikin bikin');
+      aliases.add('bikinbikin');
+    }
+    if (noParen.indexOf('sport station') !== -1) {
+      aliases.add('sportstation');
+      aliases.add('sports station');
+    }
+    if (noParen.indexOf('bodyshop') !== -1 || noParen.indexOf('body shop') !== -1) {
+      aliases.add('bodyshop');
+      aliases.add('body shop');
     }
     return Array.from(aliases);
   }
@@ -326,55 +381,106 @@
 
   function tenantMatchesText(schedAliases, inspUnit, inspLokasi, inspCatatan) {
     const unitRaw = String(inspUnit || '').trim();
+    const lokRaw = String(inspLokasi || '').trim();
+    const catRaw = String(inspCatatan || '').trim();
     const unitClean = normTenant(unitRaw);
     const unitNoSpace = unitClean.replace(/\s+/g, '');
-    const combinedClean = normTenant(unitRaw + ' ' + String(inspLokasi || '') + ' ' + String(inspCatatan || ''));
+    const combinedClean = normTenant(unitRaw + ' ' + lokRaw + ' ' + catRaw);
     const combinedNoSpace = combinedClean.replace(/\s+/g, '');
     if (!combinedNoSpace || combinedNoSpace.length < 2) return false;
 
     // Pecah multi-tenant pada kolom Unit (mis. "Excelso dan timur resto", "HAVA/Huawei")
-    const unitParts = unitRaw
-      .split(/\s*(?:\/|,|\bdan\b)\s*/i)
-      .map(normTenant)
-      .filter(function (p) { return p.length >= 2; });
-    if (unitClean && unitParts.indexOf(unitClean) === -1) unitParts.unshift(unitClean);
+    // serta siapkan versi bersih tanpa kata pengganggu ("FCU", "AC", "Tenant", "Lt 1", dll.)
+    const candidateParts = [];
+    const seenParts = new Set();
+    function pushCandidate(str) {
+      const c = normTenant(str);
+      if (c && c.length >= 2 && !seenParts.has(c)) {
+        seenParts.add(c);
+        candidateParts.push(c);
+      }
+      const core = stripTenantNoise(c);
+      if (core && core.length >= 2 && !seenParts.has(core)) {
+        seenParts.add(core);
+        candidateParts.push(core);
+      }
+      const coreNoTrailingNum = core.replace(/\s+\d+$/, '').trim();
+      if (coreNoTrailingNum && coreNoTrailingNum.length >= 2 && !seenParts.has(coreNoTrailingNum)) {
+        seenParts.add(coreNoTrailingNum);
+        candidateParts.push(coreNoTrailingNum);
+      }
+    }
+
+    pushCandidate(unitRaw);
+    unitRaw.split(/\s*(?:\/|,|\bdan\b)\s*/i).forEach(pushCandidate);
+
+    // Jika kolom Unit kosong atau cuma angka/kata generik ("1", "2", "3", "FCU", "AC standing"), ikutkan kolom Lokasi
+    const unitCoreCheck = stripTenantNoise(unitClean).replace(/\d+/g, '').trim();
+    if (!unitCoreCheck || unitCoreCheck.length < 2) {
+      pushCandidate(lokRaw);
+      lokRaw.split(/\s*(?:\/|,|\bdan\b)\s*/i).forEach(pushCandidate);
+    }
+
+    function fuzzyPairMatch(alNoSpace, alPhon, candNoSpace) {
+      if (!alNoSpace || !candNoSpace) return false;
+      if (candNoSpace === alNoSpace) return true;
+      const candPhon = phoneticTenantKey(candNoSpace);
+      if (alPhon.length >= 4 && candPhon === alPhon) return true;
+
+      // Substring aman (spasi sudah dihapus -> "time zone" == "timezone", "fit hub" == "fithub", "d sound" == "dsound")
+      if (alNoSpace.length >= 4 && candNoSpace.length >= 4) {
+        if (candNoSpace.indexOf(alNoSpace) !== -1) return true;
+        if (alNoSpace.indexOf(candNoSpace) !== -1 && candNoSpace.length >= alNoSpace.length * 0.72) return true;
+      }
+
+      // Toleransi typo huruf (Levenshtein + Phonetic) hanya untuk nama >= 5 karakter agar nama pendek (Azko/Acer/Gosh/Hero) tidak saling tertukar
+      const maxLen = Math.max(alNoSpace.length, candNoSpace.length);
+      if (alNoSpace.length >= 5 && candNoSpace.length >= 5 && Math.abs(alNoSpace.length - candNoSpace.length) <= 3) {
+        const dist = levenshtein(alNoSpace, candNoSpace);
+        if ((1 - dist / maxLen) >= 0.72) return true;
+        const maxPhon = Math.max(alPhon.length, candPhon.length);
+        if (alPhon.length >= 5 && candPhon.length >= 5 && Math.abs(alPhon.length - candPhon.length) <= 3) {
+          const distPhon = levenshtein(alPhon, candPhon);
+          if ((1 - distPhon / maxPhon) >= 0.75) return true;
+        }
+      }
+      return false;
+    }
 
     for (let i = 0; i < schedAliases.length; i++) {
       const al = schedAliases[i];
       if (!al || al.length < 2) continue;
       const alNoSpace = al.replace(/\s+/g, '');
       const alPhon = phoneticTenantKey(alNoSpace);
+      const alWordCount = al.split(/\s+/).length;
 
-      // 1. Exact match atau word-boundary match pada kolom Unit (menangkap nama pendek seperti C&F, H&M, Gosh, Fore, KBS)
+      // 1. Exact match, tanpa-spasi match, atau word-boundary match (menangkap spasi salah: "time zone" <-> "timezone", "d sound" <-> "dsound", "C&F", "H&M", "KBS")
       const escTokens = al.split(/\s+/).map(function (t) { return t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); });
       const wbRegex = new RegExp('(?:^|\\s)' + escTokens.join('\\s*') + '(?:$|\\s)', 'i');
       if (unitClean && (unitClean === al || unitNoSpace === alNoSpace || wbRegex.test(unitClean))) return true;
       if (wbRegex.test(combinedClean)) return true;
 
-      // 2. Cek setiap bagian Unit (untuk input gabungan seperti "Excelso dan timur resto" / "HAVA/Huawei")
-      for (let p = 0; p < unitParts.length; p++) {
-        const up = unitParts[p];
+      // 2. Cek setiap kandidat bagian Unit (dan Lokasi jika Unit hanya angka/"FCU"), termasuk sliding-window kata
+      for (let p = 0; p < candidateParts.length; p++) {
+        const up = candidateParts[p];
         const upNoSpace = up.replace(/\s+/g, '');
-        if (up === al || upNoSpace === alNoSpace) return true;
-        if (alNoSpace.length >= 4 && upNoSpace.length >= 4 &&
-          (upNoSpace.indexOf(alNoSpace) !== -1 ||
-            (alNoSpace.indexOf(upNoSpace) !== -1 && upNoSpace.length >= alNoSpace.length * 0.72))) {
-          return true;
-        }
-        // Phonetic + Fuzzy Levenshtein (mis. ME GALERRY <-> ME Gallery, Quardian <-> Guardian, Eraphone <-> Erafone, Oh shome <-> OH Some)
-        const upPhon = phoneticTenantKey(upNoSpace);
-        if (alPhon.length >= 4 && upPhon === alPhon) return true;
-        const maxLen = Math.max(alNoSpace.length, upNoSpace.length);
-        if (maxLen >= 4 && Math.abs(alNoSpace.length - upNoSpace.length) <= 3) {
-          const dist = levenshtein(alNoSpace, upNoSpace);
-          if ((1 - dist / maxLen) >= 0.74) return true;
-          const distPhon = levenshtein(alPhon, upPhon);
-          const maxPhon = Math.max(alPhon.length, upPhon.length);
-          if (maxPhon >= 4 && (1 - distPhon / maxPhon) >= 0.78) return true;
+        if (fuzzyPairMatch(alNoSpace, alPhon, upNoSpace)) return true;
+
+        // Sliding window kata untuk kalimat panjang (mis. "ac mr dir gudang" -> window "mr dir" cocok "mr diy")
+        const words = up.split(/\s+/).filter(Boolean);
+        if (words.length > alWordCount && alNoSpace.length >= 5) {
+          const minW = Math.max(1, alWordCount);
+          const maxW = Math.min(words.length, alWordCount + 1);
+          for (let wLen = minW; wLen <= maxW; wLen++) {
+            for (let start = 0; start <= words.length - wLen; start++) {
+              const winNoSpace = words.slice(start, start + wLen).join('');
+              if (fuzzyPairMatch(alNoSpace, alPhon, winNoSpace)) return true;
+            }
+          }
         }
       }
 
-      // 3. Substring fallback untuk nama panjang >= 5 huruf di gabungan Unit + Lokasi + Catatan
+      // 3. Substring fallback tanpa spasi untuk nama panjang >= 5 huruf di gabungan Unit + Lokasi + Catatan
       if (alNoSpace.length >= 5 && combinedNoSpace.indexOf(alNoSpace) !== -1) return true;
     }
     return false;
