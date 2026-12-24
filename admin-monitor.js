@@ -3072,7 +3072,7 @@
               '<span class="admin-pill-lock">📷 INPUT LOGSHEET CHILLER VIA FOTO</span>' +
               '<span id="lcGeminiStatusBadge"></span>' +
             '</div>' +
-            '<div style="font-size:12px;color:#475569;margin-top:4px;">Cukup pilih <strong>Operator</strong> &amp; <strong>Nomor Chiller (1/2/3)</strong> lalu unggah foto layar panel Chiller — <strong>Tanggal, Jam, dan 31 parameter</strong> otomatis terbaca dari foto &amp; langsung tersimpan ke Spreadsheet + AppSheet <strong>CHILLER</strong>!</div>' +
+            '<div style="font-size:12px;color:#475569;margin-top:4px;">Cukup pilih <strong>Operator</strong> &amp; <strong>Nomor Chiller (1/2/4)</strong> lalu unggah foto layar panel Chiller — <strong>Tanggal, Jam, dan 31 parameter</strong> otomatis terbaca dari foto &amp; langsung tersimpan ke Spreadsheet + AppSheet <strong>CHILLER</strong>!</div>' +
           '</div>' +
           '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
             '<button type="button" class="btn-outline" style="padding:6px 10px;font-size:11.5px;" onclick="window.NipahAdmin.configureGeminiApiKey()" title="Atur API Key gratis Google AI Studio (tersimpan aman di Apps Script, bukan di browser)">🔑 Atur API Key AI (Gratis)</button>' +
@@ -3087,7 +3087,7 @@
           '<div>' +
             '<label style="display:block;font-size:11px;font-weight:800;color:#1E3A8A;margin-bottom:4px;">2. NOMOR CHILLER *</label>' +
             '<div id="lcChillerBtns" style="display:flex;gap:6px;">' +
-              ['CHILLER 1', 'CHILLER 2', 'CHILLER 3'].map(function (ch) {
+              ['CHILLER 1', 'CHILLER 2', 'CHILLER 4'].map(function (ch) {
                 const act = CHILLER_FORM_STATE.chillerNo === ch;
                 return '<button type="button" data-ch="' + ch + '" onclick="window.NipahAdmin.selectChillerNo(\'' + ch + '\')" style="flex:1;padding:7px 6px;border-radius:8px;font-size:11.5px;font-weight:800;cursor:pointer;border:1.5px solid ' + (act ? '#2563EB' : '#CBD5E1') + ';background:' + (act ? '#2563EB' : '#fff') + ';color:' + (act ? '#fff' : '#334155') + ';">' + ch.replace('CHILLER ', 'CH ') + '</button>';
               }).join('') +
@@ -4075,6 +4075,135 @@
         showAdminToast('Error simpan Logsheet Chiller: ' + (err && err.message ? err.message : err), true);
       } finally {
         if (btn) { btn.disabled = false; btn.textContent = '💾 Simpan Logsheet ke Spreadsheet & AppSheet CHILLER'; }
+      }
+    },
+    openStaffEditorModal: function (recordId) {
+      if (!ADMIN_STATE.unlocked) { openAuthModal(); return; }
+      const raw = getLiveRaw() || {};
+      const idUp = String(recordId || '').trim().toUpperCase();
+      if (!idUp) return;
+
+      // Cari metadata baris dari inspections, complains, specialized, atau logChiller
+      let rec = (raw.inspections || []).find(function (x) { return String(x.id || '').toUpperCase() === idUp; }) ||
+        (raw.complains || []).find(function (x) { return String(x.id || '').toUpperCase() === idUp; });
+      let currentStaffList = rec ? (rec.staffList || []).slice() : [];
+      let metaText = rec
+        ? ((rec.dateDisplay || '-') + ' • ' + (rec.activity || 'COMPLAIN') + ' (' + (rec.fungsi || '-') + ')' + (rec.unit || rec.lokasi ? (' • ' + (rec.unit || rec.lokasi)) : ''))
+        : '';
+
+      if (!rec && raw.specialized) {
+        ['gas', 'hydrant', 'utilityMall', 'utilityChiller', 'putr'].some(function (k) {
+          const hit = (raw.specialized[k] || []).find(function (x) { return String(x.id || '').toUpperCase() === idUp; });
+          if (hit) {
+            rec = hit;
+            currentStaffList = (hit.staffList || []).slice();
+            metaText = (hit.dateDisplay || '-') + ' • ' + (hit.fungsi || k.toUpperCase());
+            return true;
+          }
+          return false;
+        });
+      }
+      if (!rec && raw.logChiller && raw.logChiller.rows) {
+        const cPic = (raw.logChiller.headers || []).findIndex(function (h) { return String(h || '').trim().toUpperCase() === 'PIC'; });
+        const hit = raw.logChiller.rows.find(function (x) { return String(x.id || '').toUpperCase() === idUp; });
+        if (hit) {
+          rec = hit;
+          const picTxt = cPic !== -1 && hit.cells ? String(hit.cells[cPic] || '') : '';
+          currentStaffList = picTxt.split(/[,;\n]+/).map(function (s) { return s.trim().toUpperCase(); }).filter(Boolean);
+          metaText = (hit.dateDisplay || '-') + ' • LOG CHILLER (' + ((hit.cells && hit.cells[2]) || '-') + ')';
+        }
+      }
+
+      const staffSet = new Set([
+        'A MUH AMINUL ASKAR', 'ABDUL KADIR', 'ABDUL RIDWAN SAUD', 'ACHMAD FADHLY',
+        'ALDY', 'ANDI ASDAR', 'ASRIADI', 'DAYUNG KUMORO', 'FEBRIYANTO',
+        'FIRMANSYAH', 'HAERIL', 'HASAN BASRI', 'M ALIF SAPUTRA', 'NASRULLAH',
+        'RIZAL KAWASAN', 'RYAN ARDIANSYAH', 'SULFIKAR'
+      ]);
+      currentStaffList.forEach(function (s) { if (s) staffSet.add(String(s).trim().toUpperCase()); });
+      const allStaff = Array.from(staffSet).sort();
+
+      let modal = document.getElementById('adminStaffEditorModal');
+      if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'adminStaffEditorModal';
+        modal.className = 'admin-modal-bg';
+        modal.addEventListener('click', function (ev) { if (ev.target === modal) modal.classList.remove('open'); });
+        document.body.appendChild(modal);
+      }
+
+      const selectedSet = new Set(currentStaffList.map(function (s) { return String(s).trim().toUpperCase(); }).filter(Boolean));
+
+      function renderChipsInModal() {
+        const box = document.getElementById('admStaffChipsBox');
+        const inp = document.getElementById('admStaffValInput');
+        if (inp) inp.value = Array.from(selectedSet).join(' , ');
+        if (!box) return;
+        box.innerHTML = allStaff.map(function (nm) {
+          const on = selectedSet.has(nm);
+          const safeNm = escHtml(nm).replace(/'/g, '&#39;');
+          return '<button type="button" data-nm="' + safeNm + '" style="padding:6px 11px;border-radius:999px;font-size:11.5px;font-weight:700;cursor:pointer;border:1.5px solid ' +
+            (on ? '#2563EB' : '#CBD5E1') + ';background:' + (on ? '#2563EB' : '#F8FAFC') + ';color:' + (on ? '#fff' : '#334155') + ';transition:.12s;">' +
+            (on ? '✓ ' : '+ ') + escHtml(nm) + '</button>';
+        }).join('');
+        box.querySelectorAll('button[data-nm]').forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            const nm = btn.getAttribute('data-nm');
+            if (selectedSet.has(nm)) selectedSet.delete(nm);
+            else selectedSet.add(nm);
+            renderChipsInModal();
+          });
+        });
+      }
+
+      modal.innerHTML =
+        '<div class="admin-modal-box" style="width:540px;max-width:96vw;">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">' +
+            '<div style="font-size:15.5px;font-weight:800;color:#0F172A;">👥 Tambah / Ubah Nama Staf — <span style="font-family:JetBrains Mono,monospace;color:#2563EB;">' + escHtml(idUp) + '</span></div>' +
+            '<button type="button" onclick="document.getElementById(\'adminStaffEditorModal\').classList.remove(\'open\')" style="border:none;background:transparent;font-size:20px;cursor:pointer;color:#64748B;">×</button>' +
+          '</div>' +
+          (metaText ? '<div style="font-size:12px;color:#475569;background:#F1F5F9;padding:8px 10px;border-radius:8px;margin-bottom:12px;">' + escHtml(metaText) + '</div>' : '') +
+          '<div style="font-size:11.5px;font-weight:700;color:#334155;margin-bottom:6px;">Klik nama staf di bawah untuk menambah atau menghapus:</div>' +
+          '<div id="admStaffChipsBox" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px;max-height:210px;overflow-y:auto;padding:4px 0;"></div>' +
+          '<div style="margin-bottom:12px;">' +
+            '<label style="display:block;font-size:11px;font-weight:700;color:#64748B;margin-bottom:4px;">DAFTAR STAF TERPILIH (BISA JUGA KETIK NAMA BARU DIPISAH KOMA):</label>' +
+            '<input id="admStaffValInput" type="text" style="width:100%;padding:8px 10px;border:1.5px solid #93C5FD;border-radius:9px;font-size:12.5px;font-weight:600;" />' +
+          '</div>' +
+          '<div style="font-size:11.5px;color:#64748B;margin-bottom:14px;">Perubahan langsung tersimpan ke <strong>INSPEKSI</strong> dan otomatis tersinkron ke <strong>COMPLAIN_TEMUAN</strong>, <strong>REKAP SEMUA</strong>, dan semua sheet terkait!</div>' +
+          '<div style="display:flex;justify-content:flex-end;gap:8px;">' +
+            '<button type="button" class="btn-outline" style="padding:8px 14px;font-size:12.5px;" onclick="document.getElementById(\'adminStaffEditorModal\').classList.remove(\'open\')">Batal</button>' +
+            '<button id="btnAdmSaveStaffQuick" type="button" class="btn-primary" style="padding:8px 16px;font-size:12.5px;background:#16A34A;border-color:#16A34A;">💾 Simpan ke Spreadsheet</button>' +
+          '</div>' +
+        '</div>';
+
+      modal.classList.add('open');
+      renderChipsInModal();
+
+      const saveBtn = document.getElementById('btnAdmSaveStaffQuick');
+      if (saveBtn) {
+        saveBtn.addEventListener('click', async function () {
+          const valInp = document.getElementById('admStaffValInput');
+          const staffStr = valInp ? valInp.value.trim() : '';
+          if (!staffStr) { showAdminToast('Pilih minimal 1 nama staf!', true); return; }
+          saveBtn.disabled = true;
+          saveBtn.textContent = '⏳ Menyimpan...';
+          try {
+            const res = await global.NipahDirectClient.postAppsScriptDirect('updateStaffById', {
+              id: idUp,
+              staff: staffStr
+            });
+            if (!res || !res.ok) throw new Error((res && res.error) || 'Gagal menyimpan nama staf.');
+            modal.classList.remove('open');
+            showAdminToast(res.message || ('Nama staf ' + idUp + ' berhasil disimpan!'));
+            if (typeof global.fetchLiveData === 'function') await global.fetchLiveData(true);
+            if (typeof global.renderTableView === 'function') global.renderTableView();
+            refreshAdminViews(true);
+          } catch (err) {
+            showAdminToast('Error: ' + (err && err.message ? err.message : err), true);
+            saveBtn.disabled = false;
+            saveBtn.textContent = '💾 Simpan ke Spreadsheet';
+          }
+        });
       }
     }
   };

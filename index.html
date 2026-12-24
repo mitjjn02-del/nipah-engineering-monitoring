@@ -8,10 +8,10 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
-  <script src="./sheets-live-client.js?v=20261221-5"></script>
+  <script src="./sheets-live-client.js?v=20261224-5"></script>
     <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js" defer></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
-  <script src="./admin-monitor.js?v=20261223-25" defer></script>
+  <script src="./admin-monitor.js?v=20261224-27" defer></script>
 
   <style>
     :root {
@@ -1429,7 +1429,7 @@
         <section class="filter-card">
           <div class="filter-grid">
             <div class="field-group">
-              <label class="field-label" for="filterStart">Tanggal Mulai</label>
+              <label class="field-label" id="filterStartLabel" for="filterStart">Tanggal Mulai</label>
               <div class="date-input-wrap">
                 <input type="text" id="filterStart" class="input-ctrl" placeholder="dd/mm/yyyy" maxlength="10" onchange="onDateTextChange('start')" />
                 <button type="button" class="date-picker-btn" onclick="openNativeDate('start')" title="Pilih tanggal">
@@ -1439,7 +1439,7 @@
               </div>
             </div>
 
-            <div class="field-group">
+            <div class="field-group" id="filterEndGroup">
               <label class="field-label" for="filterEnd">Tanggal Akhir</label>
               <div class="date-input-wrap">
                 <input type="text" id="filterEnd" class="input-ctrl" placeholder="dd/mm/yyyy" maxlength="10" onchange="onDateTextChange('end')" />
@@ -2537,6 +2537,10 @@
       const nativeEl = document.getElementById(which === 'start' ? 'nativeStart' : 'nativeEnd');
       const textEl = document.getElementById(which === 'start' ? 'filterStart' : 'filterEnd');
       textEl.value = isoToDmy(nativeEl.value);
+      if (which === 'start' && STATE.activeView !== 'DASHBOARD') {
+        document.getElementById('nativeEnd').value = nativeEl.value;
+        document.getElementById('filterEnd').value = textEl.value;
+      }
       const mEl = document.getElementById('filterMonth'); if (mEl) mEl.value = '';
       setQuickRangeButtonState('');
       applyFilters();
@@ -2550,6 +2554,10 @@
       if (textEl.value && !iso) {
         showToast('Gunakan format tanggal dd/mm/yyyy (contoh: 09/12/2026)', 'error');
         return;
+      }
+      if (which === 'start' && STATE.activeView !== 'DASHBOARD') {
+        document.getElementById('nativeEnd').value = iso;
+        document.getElementById('filterEnd').value = textEl.value;
       }
       const mEl = document.getElementById('filterMonth'); if (mEl) mEl.value = '';
       setQuickRangeButtonState('');
@@ -2688,11 +2696,26 @@
       funcSel.value = prevFunc;
     }
 
+    function syncDateFilterMode() {
+      const isDash = STATE.activeView === 'DASHBOARD';
+      const endGrp = document.getElementById('filterEndGroup');
+      const startLbl = document.getElementById('filterStartLabel');
+      if (endGrp) endGrp.style.display = isDash ? '' : 'none';
+      if (startLbl) startLbl.textContent = isDash ? 'Tanggal Mulai' : 'Tanggal';
+    }
+
     function getActiveFilters() {
       const mEl = document.getElementById('filterMonth');
+      const startIso = dmyToIso(document.getElementById('filterStart').value);
+      let endIso = dmyToIso(document.getElementById('filterEnd').value);
+      // Di semua tab selain Dashboard, input Tanggal tunggal menyaring tepat 1 tanggal tersebut
+      // (kecuali tombol cepat 7 Hari Terakhir / Bulan Ini sedang aktif)
+      if (STATE.activeView !== 'DASHBOARD' && startIso && STATE.quickRange !== '7d' && STATE.quickRange !== 'month') {
+        endIso = startIso;
+      }
       return {
-        startIso: dmyToIso(document.getElementById('filterStart').value),
-        endIso: dmyToIso(document.getElementById('filterEnd').value),
+        startIso: startIso,
+        endIso: endIso,
         month: mEl ? mEl.value : '',
         shift: document.getElementById('filterShift').value,
         staff: document.getElementById('filterStaff').value,
@@ -3502,6 +3525,7 @@
       });
 
       const isDash = viewName === 'DASHBOARD';
+      syncDateFilterMode();
       document.getElementById('viewDashboard').style.display = isDash ? 'flex' : 'none';
       document.getElementById('viewTablePage').style.display = isDash ? 'none' : 'block';
       const radarCard = document.getElementById('followUpRadarCard');
@@ -3510,11 +3534,11 @@
       if (isDash) {
         document.getElementById('headerTitle').textContent = 'OPERATIONAL ENGINEERING MONITORING';
         document.getElementById('headerSubtitle').textContent = 'Ringkasan Inspeksi, Level Tangki & BBM, Tren Harian, dan Tindak Lanjut Complain';
-        renderDashboardView();
+        applyFilters();
       } else {
         document.getElementById('headerTitle').textContent = viewName + ' — LIVE MONITORING';
         document.getElementById('headerSubtitle').textContent = 'Data real-time terdeduplikasi (1 ID Unik = 1 Data) langsung dari Google Sheets DAILY CHECK LIST';
-        renderTableView();
+        applyFilters();
       }
     }
 
@@ -3623,6 +3647,7 @@
             '<td style="min-width:160px;max-width:230px;">' + esc(c.tindakan || '-') + '</td>' +
             '<td style="white-space:nowrap;">' +
               (isAdminActive && !c.isDone ? '<button class="btn-primary" style="padding:5px 9px;font-size:11.5px;background:#16A34A;border-color:#16A34A;" title="Selesaikan cepat (DONE) ke Spreadsheet" onclick="window.NipahAdmin && window.NipahAdmin.quickDoneComplainPrompt(\'' + safeId + '\')">✅ DONE</button> ' : '') +
+              (isAdminActive ? '<button class="btn-outline" style="padding:5px 8px;font-size:11.5px;color:#1D4ED8;border-color:#93C5FD;background:#EFF6FF;" title="Tambah / ubah nama staf langsung ke Spreadsheet" onclick="window.NipahAdmin && window.NipahAdmin.openStaffEditorModal(\'' + safeId + '\')">👥 +Staf</button> ' : '') +
               '<button class="btn-primary" style="padding:5px 9px;font-size:11.5px;" onclick="openComplainModal(\'' + safeId + '\', \'edit\')">✏️ Edit</button>' +
               (!c.isDone ? ' <button class="btn-outline" style="padding:5px 8px;font-size:11.5px;" title="Buat tiket Lanjutan Shift dengan ID baru" onclick="openComplainModal(\'' + safeId + '\', \'continue\')">🔁 Lanjut</button>' : '') +
               (!c.isDone ? ' <button class="btn-outline" style="padding:5px 8px;font-size:11.5px;color:#15803D;border-color:#86EFAC;" title="Kirim tugas & ID WO ini ke Grup WhatsApp agar diselesaikan staf" onclick="sendComplainTaskWaById(\'' + safeId + '\')">📲 WA</button>' : '') +
@@ -3676,6 +3701,7 @@
           return;
         }
 
+        const isAdminActiveRekap = !!(window.NipahAdmin && typeof window.NipahAdmin.isUnlocked === 'function' && window.NipahAdmin.isUnlocked());
         body.innerHTML = rows.map(function (r) {
           const safeId = r.id.replace(/'/g, "\\'");
           const sum = r.itemSummary || { total: 0, baik: 0, kurangBaik: 0, tidakBaik: 0 };
@@ -3697,7 +3723,10 @@
             '<td>' + esc(r.unit || '-') + (r.lokasi ? '<div style="font-size:10.5px;color:#64748B;">' + esc(r.lokasi) + '</div>' : '') + '</td>' +
             '<td>' + itemBadge + '</td>' +
             (isGenset ? '<td>' + esc(r.fuelDaily || '-') + '</td><td>' + esc(r.fuelMonthly || '-') + '</td>' : '') +
-            '<td><button class="btn-outline" onclick="event.stopPropagation();openInspectionDetailModal(\'' + safeId + '\')">Item</button></td>' +
+            '<td style="white-space:nowrap;">' +
+              (isAdminActiveRekap ? '<button class="btn-outline" style="margin-right:4px;padding:4px 8px;font-size:11px;color:#1D4ED8;border-color:#93C5FD;background:#EFF6FF;" title="Tambah / ubah nama staf langsung ke Spreadsheet" onclick="event.stopPropagation();window.NipahAdmin && window.NipahAdmin.openStaffEditorModal(\'' + safeId + '\')">👥 +Staf</button>' : '') +
+              '<button class="btn-outline" onclick="event.stopPropagation();openInspectionDetailModal(\'' + safeId + '\')">Item</button>' +
+            '</td>' +
           '</tr>';
         }).join('');
         return;
@@ -3732,10 +3761,16 @@
           return;
         }
 
+        const isAdminLogChiller = (view === 'LOG CHILLER') && !!(window.NipahAdmin && typeof window.NipahAdmin.isUnlocked === 'function' && window.NipahAdmin.isUnlocked());
+        const picColIdx = headers.findIndex(function (h) { return String(h || '').trim().toUpperCase() === 'PIC'; });
         body.innerHTML = filteredRows.map(function (r) {
+          const safeId = String(r.id || '').replace(/'/g, "\\'");
           return '<tr>' + headers.map(function (_h, idx) {
             const v = (r.cells && r.cells[idx] !== undefined && r.cells[idx] !== '') ? r.cells[idx] : '-';
             if (idx === 0) return '<td><strong style="font-family:JetBrains Mono,monospace;white-space:nowrap;">' + esc(v) + '</strong></td>';
+            if (isAdminLogChiller && idx === picColIdx && safeId) {
+              return '<td style="white-space:nowrap;">' + esc(v) + ' <button class="btn-outline" style="margin-left:4px;padding:2px 6px;font-size:10.5px;color:#1D4ED8;border-color:#93C5FD;background:#EFF6FF;" title="Ubah / tambah operator PIC" onclick="window.NipahAdmin && window.NipahAdmin.openStaffEditorModal(\'' + safeId + '\')">👥</button></td>';
+            }
             return '<td style="white-space:nowrap;">' + esc(v) + '</td>';
           }).join('') + '</tr>';
         }).join('');
@@ -3803,11 +3838,16 @@
         return;
       }
 
+      const isAdminSpec = !!(window.NipahAdmin && typeof window.NipahAdmin.isUnlocked === 'function' && window.NipahAdmin.isUnlocked());
       body.innerHTML = filteredSpec.map(function (r) {
+        const safeId = String(r.id || '').replace(/'/g, "\\'");
         return '<tr>' + cfg.cols.map(function (c) {
           const val = r[c[1]] || '-';
           if (c[1] === 'id') return '<td><strong style="font-family:JetBrains Mono,monospace;">' + esc(val) + '</strong></td>';
           if (c[1] === 'time') return '<td style="font-family:JetBrains Mono,monospace;">' + esc(val) + '</td>';
+          if (c[1] === 'staffDisplay' && isAdminSpec && safeId) {
+            return '<td>' + esc(val) + ' <button class="btn-outline" style="margin-left:4px;padding:2px 6px;font-size:10.5px;color:#1D4ED8;border-color:#93C5FD;background:#EFF6FF;" title="Tambah / ubah nama staf langsung ke Spreadsheet" onclick="window.NipahAdmin && window.NipahAdmin.openStaffEditorModal(\'' + safeId + '\')">👥 +Staf</button></td>';
+          }
           if (c[1] === 'levelSolar' || c[1] === 'gwt' || c[1] === 'recycle') {
             return '<td><span class="badge badge-blue">' + esc(val) + '</span></td>';
           }
