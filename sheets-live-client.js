@@ -740,16 +740,19 @@
         const activity = cAkt !== -1 ? normalizeActivity(row[cAkt]) : 'DAILY CHECK';
         const unit = cUnit !== -1 ? String(row[cUnit] || '').trim() : '';
         const extra = mapper ? mapper(row, h) : {};
+        // Kunci dedup: ID + Tanggal agar ID ganda lintas tanggal (mis. UTILITY MALL022 tgl 04/12 vs 24/12)
+        // TIDAK pernah mencampur nama operator tanggal lama ke tanggal hari ini!
+        const dedupKey = idKey + '|' + (effDateIso || '');
 
-        if (!byId[idKey]) {
-          byId[idKey] = Object.assign({
+        if (!byId[dedupKey]) {
+          byId[dedupKey] = Object.assign({
             id: idKey, dateIso: effDateIso, dateDisplay: effDateDisplay,
             time: parsedTime.value || '', shift: shift, activity: activity, fungsi: fn,
             unit: unit, staffList: staffList, staffDisplay: staffList.join(', '), rowCount: 1, _order: i
           }, extra);
-          ordered.push(idKey);
+          ordered.push(dedupKey);
         } else {
-          const ex = byId[idKey];
+          const ex = byId[dedupKey];
           ex.rowCount++;
           ex.staffList = mergeUniqueArray(ex.staffList, staffList);
           ex.staffDisplay = ex.staffList.join(', ');
